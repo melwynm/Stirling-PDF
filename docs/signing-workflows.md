@@ -73,12 +73,18 @@ reports that the file cannot be locked, Stirling logs one warning and continues 
 lock alone; a multi-instance deployment on such storage must route every mutation of a request to a
 single instance (for example sticky routing on the request id or token) or run one instance. The
 operating system releases a file lock when its process exits, so a stale `.lock` file after a crash
-is harmless and is removed with the request. Verify the lock on the target storage before scaling
+is harmless and is removed with the request. Taking the lock never creates storage: a call for a
+request id that has no directory is serialized in-process only and leaves nothing on disk. Verify the lock on the target storage before scaling
 out: with the request directory shared, a second process must block on `/sign` until the first has
 returned.
 
-Each committed change increments the request's `workflowRevision`, returned on every request view.
-Mutating calls accept two optional fields, in the JSON body or, for the key, as an
+The request's `workflowRevision`, returned on every request view, increments when the request is
+created, sent, signed, declined, cancelled, expired, or archived. Activity that does not change what
+a signer or sender may do next is recorded without changing it: views, reminders, webhook delivery
+attempts, recipient authentication attempts, and a signature write that failed. A signer therefore
+keeps a valid revision while webhooks are delivered, reminders go out, or another recipient opens
+the document, and loses it only when the request itself moved on (for example another recipient
+signed). Mutating calls accept two optional fields, in the JSON body or, for the key, as an
 `Idempotency-Key` header:
 
 | Field | Behaviour |

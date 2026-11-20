@@ -493,7 +493,7 @@ public class ESignatureWorkflowService {
                             changed = true;
                         }
                         if (changed) {
-                            saveWorkflow(workflow);
+                            saveActivity(workflow);
                         }
                         return null;
                     });
@@ -527,7 +527,7 @@ public class ESignatureWorkflowService {
                         attemptWebhook(workflow, delivery, now);
                         retried.add(delivery);
                     }
-                    saveWorkflow(workflow);
+                    saveActivity(workflow);
                     return retried;
                 });
     }
@@ -670,7 +670,7 @@ public class ESignatureWorkflowService {
                                 issueReminders(workflow, reminderRequest, sender);
                         if (!issued.isEmpty()) {
                             workflow.setUpdatedAt(Instant.now());
-                            saveWorkflow(workflow);
+                            saveActivity(workflow);
                             notifications.addAll(issued);
                         }
                         return null;
@@ -713,7 +713,7 @@ public class ESignatureWorkflowService {
                                 "No reminders are due");
                     }
                     workflow.setUpdatedAt(Instant.now());
-                    saveWorkflow(workflow);
+                    saveActivity(workflow);
                     return actionResponse(workflow, notifications);
                 });
     }
@@ -801,7 +801,7 @@ public class ESignatureWorkflowService {
                             viewer,
                             "Recipient viewed signing request",
                             Map.of("email", recipient.getEmail()));
-                    saveWorkflow(workflow);
+                    saveActivity(workflow);
                     return actionResponse(workflow, List.of());
                 });
     }
@@ -1027,8 +1027,11 @@ public class ESignatureWorkflowService {
                 "Signature could not be applied after step-up verification",
                 Map.of("reason", truncate(reason, 500), "stepUpConsumed", "true"));
         workflow.setUpdatedAt(Instant.now());
+        // The signature did not commit: give back the revision completeAction advanced for it, so
+        // the signer can retry with the revision they already hold.
+        workflow.setWorkflowRevision(workflow.getWorkflowRevision() - 1);
         try {
-            saveWorkflow(workflow);
+            saveActivity(workflow);
         } catch (IOException e) {
             log.error(
                     "Unable to record the failed signature for request {} recipient {}",
@@ -1180,7 +1183,8 @@ public class ESignatureWorkflowService {
     }
 
     public void delete(String requestId, ActorContext actor) throws IOException {
-        withRequestLock(
+        validateSafeId(requestId);
+        locks.withLock(
                 requestId,
                 () -> {
                     ESignatureWorkflow workflow = loadWorkflow(requestId);
@@ -1207,9 +1211,17 @@ public class ESignatureWorkflowService {
                         }
                     }
                     return null;
-                });
-        // The lock file is released now; remove it and the directory. Another process blocked
-        // on the lock may still hold the file open, in which case the empty directory remains.
+                },
+                () -> removeEmptiedRequestDirectory(requestId));
+    }
+
+    /**
+     * Removes the lock file and the directory of a deleted request. Runs once the file lock is
+     * released and before any other thread of this process can take the request lock. Another
+     * process blocked on the lock may still hold the file open, in which case the empty directory
+     * remains.
+     */
+    private void removeEmptiedRequestDirectory(String requestId) {
         Path path = requestPath(requestId);
         try {
             Files.deleteIfExists(path.resolve(ESignatureRequestLocks.LOCK_FILE));
@@ -1306,9 +1318,21 @@ public class ESignatureWorkflowService {
                 objectMapper.readValue(metadataPath.toFile(), ESignatureWorkflow.class));
     }
 
-    /** Persists the workflow as a new committed revision. */
+    /**
+     * Persists the workflow as a new committed revision. Use it for changes a caller may act on:
+     * creation, send, sign, decline, cancel, expiry, and archive.
+     */
     private void saveWorkflow(ESignatureWorkflow workflow) throws IOException {
         workflow.setWorkflowRevision(workflow.getWorkflowRevision() + 1);
+        persistWorkflow(workflow);
+    }
+
+    /**
+     * Persists activity records (views, reminders, webhook delivery attempts, authentication
+     * attempts, failed signature writes) without advancing the revision. None of them changes what
+     * a signer or sender may do next, so they must not make the revision a caller last read stale.
+     */
+    private void saveActivity(ESignatureWorkflow workflow) throws IOException {
         persistWorkflow(workflow);
     }
 
@@ -2420,7 +2444,7 @@ public class ESignatureWorkflowService {
             if (authentication.getFailedAttempts() > 0 || authentication.getLockedUntil() != null) {
                 authentication.setFailedAttempts(0);
                 authentication.setLockedUntil(null);
-                saveWorkflow(workflow);
+                saveActivity(workflow);
             }
             return;
         }
@@ -2437,7 +2461,7 @@ public class ESignatureWorkflowService {
                 ActorContext.system(),
                 "Recipient authentication attempt rejected",
                 Map.of("attemptCount", String.valueOf(authentication.getFailedAttempts())));
-        saveWorkflow(workflow);
+        saveActivity(workflow);
         throw new ResponseStatusException(
                 eventType == AuditEventType.RECIPIENT_AUTHENTICATION_LOCKED
                         ? HttpStatus.TOO_MANY_REQUESTS

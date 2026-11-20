@@ -30,7 +30,11 @@ public class ESignatureWorkflow {
     private String documentFileName = "document.pdf";
     private int documentRevision;
 
-    /** Incremented on every committed change; see expectedWorkflowRevision on mutations. */
+    /**
+     * Incremented when the request is created, sent, signed, declined, cancelled, expired, or
+     * archived; see expectedWorkflowRevision on mutations. Views, reminders, webhook delivery
+     * attempts, and authentication attempts are recorded without changing it.
+     */
     private long workflowRevision;
 
     private Instant createdAt;

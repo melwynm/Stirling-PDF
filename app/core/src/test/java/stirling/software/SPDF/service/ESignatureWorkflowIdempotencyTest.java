@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static stirling.software.SPDF.service.ESignatureWorkflowConcurrencyTest.count;
 import static stirling.software.SPDF.service.ESignatureWorkflowConcurrencyTest.countPdfRevisions;
 import static stirling.software.SPDF.service.ESignatureWorkflowConcurrencyTest.parallelCreateRequest;
@@ -45,6 +47,7 @@ import stirling.software.SPDF.model.api.esign.ESignatureAuditEventView;
 import stirling.software.SPDF.model.api.esign.ESignatureCancelRequest;
 import stirling.software.SPDF.model.api.esign.ESignatureCreateRequest;
 import stirling.software.SPDF.model.api.esign.ESignatureDeclineRequest;
+import stirling.software.SPDF.model.api.esign.ESignatureReminderRequest;
 import stirling.software.SPDF.model.api.esign.ESignatureRequestView;
 import stirling.software.SPDF.model.api.esign.ESignatureSendRequest;
 import stirling.software.SPDF.model.api.esign.ESignatureSignRequest;
@@ -58,6 +61,7 @@ import stirling.software.SPDF.model.signing.SigningRecipient.Status;
 import stirling.software.SPDF.service.ESignatureWorkflowService.ActorContext;
 import stirling.software.common.service.SigningNotificationProvider;
 import stirling.software.common.service.SigningNotificationProvider.SigningNotificationMessage;
+import stirling.software.common.service.SsrfProtectionService;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -201,21 +205,27 @@ class ESignatureWorkflowIdempotencyTest {
                 service.createRequest(pdfFile(), singleSignerRequest(), actor);
         ESignatureActionResponse sent =
                 service.sendRequest(created.getId(), new ESignatureSendRequest(), actor);
-        String token = tokenFor(sent, "recipient-1");
-        long revisionBeforeView = sent.getRequest().getWorkflowRevision();
-        assertTrue(revisionBeforeView > 0);
+        long revisionBeforeResend = sent.getRequest().getWorkflowRevision();
+        assertTrue(revisionBeforeResend > 0);
+        ESignatureActionResponse resent =
+                service.sendRequest(created.getId(), new ESignatureSendRequest(), actor);
+        assertTrue(resent.getRequest().getWorkflowRevision() > revisionBeforeResend);
+        String token = tokenFor(resent, "recipient-1");
+        // A view is recorded without moving the revision.
         ESignatureActionResponse viewed = service.markViewed(token, null, actor);
-        assertTrue(viewed.getRequest().getWorkflowRevision() > revisionBeforeView);
+        assertEquals(
+                resent.getRequest().getWorkflowRevision(),
+                viewed.getRequest().getWorkflowRevision());
 
         ESignatureSignRequest stale = signRequest("Signer");
-        stale.setExpectedWorkflowRevision(revisionBeforeView);
+        stale.setExpectedWorkflowRevision(revisionBeforeResend);
         CodedResponseStatusException error =
                 assertThrows(
                         CodedResponseStatusException.class,
                         () -> service.sign(token, stale, actor));
         assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
         assertEquals(ESignatureErrorCode.WORKFLOW_REVISION_STALE, error.getCode());
-        assertEquals(revisionBeforeView, error.getProperties().get("expectedWorkflowRevision"));
+        assertEquals(revisionBeforeResend, error.getProperties().get("expectedWorkflowRevision"));
         assertEquals(
                 viewed.getRequest().getWorkflowRevision(),
                 error.getProperties().get("currentWorkflowRevision"));
@@ -397,6 +407,10 @@ class ESignatureWorkflowIdempotencyTest {
         ESignatureRequestView request = service.getRequest(created.getId());
         assertEquals(Status.SENT, request.getRecipients().getFirst().getStatus());
         assertEquals(0, request.getDocumentRevision());
+        assertEquals(
+                sent.getRequest().getWorkflowRevision(),
+                request.getWorkflowRevision(),
+                "a failed write leaves the revision valid for the retry");
         assertEquals(originalHash, sha256(document));
         assertTrue(service.getEvidence(created.getId(), actor).isAuditIntegrityValid());
 
@@ -466,6 +480,109 @@ class ESignatureWorkflowIdempotencyTest {
                         StandardOpenOption.WRITE)) {
             assertNotNull(channel.tryLock(), "lock released after the mutation");
         }
+    }
+
+    @Test
+    void viewsRemindersAndWebhookDeliveriesKeepTheSignersRevisionValid() throws Exception {
+        SsrfProtectionService ssrf = mock(SsrfProtectionService.class);
+        when(ssrf.isUrlAllowed("https://hooks.example/signing")).thenReturn(true);
+        ESignatureWorkflowService service =
+                new ESignatureWorkflowService(
+                        JsonMapper.builder().build(),
+                        tempDir,
+                        new ESignaturePdfService(),
+                        new ESignatureWebhookService(ssrf, (uri, eventId, payload) -> 204));
+        ESignatureCreateRequest create = parallelCreateRequest();
+        create.setCallbackUrl("https://hooks.example/signing");
+        create.setRemindersEnabled(true);
+        ESignatureRequestView created = service.createRequest(pdfFile(), create, actor);
+        ESignatureActionResponse sent =
+                service.sendRequest(created.getId(), new ESignatureSendRequest(), actor);
+        String token = tokenFor(sent, "first-recipient");
+        long revision = service.markViewed(token, null, actor).getRequest().getWorkflowRevision();
+        assertEquals(sent.getRequest().getWorkflowRevision(), revision);
+
+        // All of this happens while the first signer is still reading the document.
+        assertFalse(service.processDueWebhooks(100, actor).isEmpty(), "webhooks were delivered");
+        service.markViewed(tokenFor(sent, "second-recipient"), null, actor);
+        ESignatureReminderRequest reminder = new ESignatureReminderRequest();
+        reminder.setRecipientIds(List.of("second-recipient"));
+        assertEquals(
+                1,
+                service.sendReminders(created.getId(), reminder, actor).getNotifications().size());
+        assertEquals(revision, service.getRequest(created.getId()).getWorkflowRevision());
+
+        ESignatureSignRequest signing = signRequest("First");
+        signing.setExpectedWorkflowRevision(revision);
+        ESignatureActionResponse signed = service.sign(token, signing, actor);
+        assertEquals(Status.SIGNED, signed.getRequest().getRecipients().getFirst().getStatus());
+        assertEquals(revision + 1, signed.getRequest().getWorkflowRevision());
+    }
+
+    @Test
+    void correctAccessCodeAfterAFailedAttemptIsNotReportedStale() throws Exception {
+        ESignatureWorkflowService service = service(new ESignaturePdfService());
+        ESignatureCreateRequest create = singleSignerRequest();
+        create.getRecipients().getFirst().setAuthenticationMethod(Method.ACCESS_CODE);
+        create.getRecipients().getFirst().setAccessCode("correct-code");
+        ESignatureRequestView created = service.createRequest(pdfFile(), create, actor);
+        ESignatureActionResponse sent =
+                service.sendRequest(created.getId(), new ESignatureSendRequest(), actor);
+        String token = tokenFor(sent, "recipient-1");
+        long revision = sent.getRequest().getWorkflowRevision();
+
+        ESignatureSignRequest wrongCode = signRequest("Signer");
+        wrongCode.setAccessCode("wrong-code");
+        wrongCode.setExpectedWorkflowRevision(revision);
+        ResponseStatusException rejected =
+                assertThrows(
+                        ResponseStatusException.class, () -> service.sign(token, wrongCode, actor));
+        assertEquals(HttpStatus.UNAUTHORIZED, rejected.getStatusCode());
+
+        ESignatureSignRequest rightCode = signRequest("Signer");
+        rightCode.setAccessCode("correct-code");
+        rightCode.setExpectedWorkflowRevision(revision);
+        ESignatureActionResponse signed = service.sign(token, rightCode, actor);
+        assertEquals(Status.SIGNED, signed.getRequest().getRecipients().getFirst().getStatus());
+        assertEquals(revision + 1, signed.getRequest().getWorkflowRevision());
+    }
+
+    @Test
+    void lockingAnUnknownRequestCreatesNothingAndDeleteRemovesTheDirectory() throws Exception {
+        ESignatureWorkflowService service = service(new ESignaturePdfService());
+        String missing = "missing-request";
+        List<ESignatureWorkflowConcurrencyTest.Action> actions =
+                List.of(
+                        () -> service.sendRequest(missing, new ESignatureSendRequest(), actor),
+                        () ->
+                                service.sendReminders(
+                                        missing, new ESignatureReminderRequest(), actor),
+                        () -> service.cancel(missing, new ESignatureCancelRequest(), actor),
+                        () -> service.archive(missing, actor),
+                        () -> service.delete(missing, actor));
+        for (ESignatureWorkflowConcurrencyTest.Action action : actions) {
+            ResponseStatusException notFound =
+                    assertThrows(ResponseStatusException.class, action::run);
+            assertEquals(HttpStatus.NOT_FOUND, notFound.getStatusCode());
+        }
+        assertFalse(Files.exists(tempDir.resolve(missing)), "no directory for an unknown id");
+
+        ESignatureRequestView created =
+                service.createRequest(pdfFile(), singleSignerRequest(), actor);
+        Path requestDirectory = tempDir.resolve(created.getId());
+        service.cancel(created.getId(), new ESignatureCancelRequest(), actor);
+        service.archive(created.getId(), actor);
+        assertTrue(Files.exists(requestDirectory.resolve(".lock")));
+        service.delete(created.getId(), actor);
+        assertFalse(Files.exists(requestDirectory), "request directory removed with its lock");
+
+        // A late call for the deleted request must not bring the directory back.
+        ResponseStatusException gone =
+                assertThrows(
+                        ResponseStatusException.class,
+                        () -> service.archive(created.getId(), actor));
+        assertEquals(HttpStatus.NOT_FOUND, gone.getStatusCode());
+        assertFalse(Files.exists(requestDirectory));
     }
 
     private ESignatureWorkflowService service(ESignaturePdfService pdfService) {

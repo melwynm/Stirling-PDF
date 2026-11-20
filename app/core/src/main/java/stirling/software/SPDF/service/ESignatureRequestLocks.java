@@ -5,6 +5,7 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Map;
@@ -32,6 +33,10 @@ import lombok.extern.slf4j.Slf4j;
  * <p>The in-process lock is reentrant: a nested action on the same request reuses the lock that is
  * already held and never tries to take the file lock a second time, which the JVM would refuse with
  * {@link OverlappingFileLockException}.
+ *
+ * <p>Taking the lock never creates request storage. A request id with no directory (unknown, or
+ * already deleted) is serialized by the in-process lock alone, so a call that ends in {@code 404}
+ * leaves nothing behind on disk.
  */
 @Slf4j
 final class ESignatureRequestLocks {
@@ -59,16 +64,33 @@ final class ESignatureRequestLocks {
     }
 
     <T> T withLock(String requestId, LockedAction<T> action) throws IOException {
+        return withLock(requestId, action, null);
+    }
+
+    /**
+     * Runs {@code action} under the request lock and, when it succeeds, {@code afterFileLock} once
+     * the file lock has been released but while the in-process lock is still held. That is the only
+     * point at which this process can remove the lock file without another of its threads
+     * recreating it.
+     */
+    <T> T withLock(String requestId, LockedAction<T> action, Runnable afterFileLock)
+            throws IOException {
         Entry entry = acquireEntry(requestId);
         entry.lock.lock();
         try {
+            T result;
             if (entry.lock.getHoldCount() == 1) {
                 try (FileChannel channel = openLockChannel(requestId);
                         FileLock fileLock = lockFile(channel)) {
-                    return action.run();
+                    result = action.run();
                 }
+            } else {
+                result = action.run();
             }
-            return action.run();
+            if (afterFileLock != null) {
+                afterFileLock.run();
+            }
+            return result;
         } finally {
             entry.lock.unlock();
             releaseEntry(requestId, entry);
@@ -97,16 +119,27 @@ final class ESignatureRequestLocks {
                 });
     }
 
+    /** Opens the lock file of an existing request, or returns null when it has no directory. */
     private FileChannel openLockChannel(String requestId) throws IOException {
         Path requestPath = requestsPath.resolve(requestId).normalize();
-        Files.createDirectories(requestPath);
-        return FileChannel.open(
-                requestPath.resolve(LOCK_FILE),
-                StandardOpenOption.CREATE,
-                StandardOpenOption.WRITE);
+        if (!Files.isDirectory(requestPath)) {
+            return null;
+        }
+        try {
+            return FileChannel.open(
+                    requestPath.resolve(LOCK_FILE),
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.WRITE);
+        } catch (NoSuchFileException e) {
+            // Another process deleted the request between the check and the open.
+            return null;
+        }
     }
 
     private FileLock lockFile(FileChannel channel) throws IOException {
+        if (channel == null) {
+            return null;
+        }
         try {
             FileLock lock = channel.lock();
             if (lock == null || !lock.isValid()) {
