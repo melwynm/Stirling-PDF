@@ -946,6 +946,9 @@ public class ESignatureWorkflowService {
             appliedRevision =
                     pdfService.applyRecipientFields(
                             stagedDocument, workflow.getFields(), recipient, request, now);
+            if (stepUpConsumed) {
+                appliedRevision = pdfService.sealVerifiedRevision(stagedDocument, appliedRevision);
+            }
         } catch (IOException | RuntimeException e) {
             if (stagedDocument != null) {
                 try {
@@ -966,7 +969,8 @@ public class ESignatureWorkflowService {
         }
         // Metadata is the commit pointer. Never overwrite bytes referenced by a committed revision.
         workflow.setDocumentFileName(stagedDocument.getFileName().toString());
-        if (appliedRevision.fieldCount() > 0) {
+        if (appliedRevision.fieldCount() > 0
+                || !appliedRevision.beforeSha256().equals(appliedRevision.afterSha256())) {
             workflow.setDocumentRevision(workflow.getDocumentRevision() + 1);
             addAudit(
                     workflow,

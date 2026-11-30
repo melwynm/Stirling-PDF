@@ -41,6 +41,23 @@ import stirling.software.SPDF.model.signing.SigningRecipient;
 @Service
 public class ESignaturePdfService {
 
+    private final ESignatureKmsSealService sealService;
+
+    public ESignaturePdfService() {
+        this(null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ESignaturePdfService(ESignatureKmsSealService sealService) {
+        this.sealService = sealService;
+    }
+
+    public AppliedRevision sealVerifiedRevision(Path path, AppliedRevision revision)
+            throws IOException {
+        if (sealService != null) sealService.seal(path);
+        return new AppliedRevision(revision.fieldCount(), revision.beforeSha256(), sha256(path));
+    }
+
     private static final Pattern IMAGE_DATA_URL =
             Pattern.compile("^data:image/(png|jpe?g);base64,(.+)$", Pattern.DOTALL);
     private static final int MAX_SIGNATURE_IMAGE_BYTES = 5 * 1024 * 1024;

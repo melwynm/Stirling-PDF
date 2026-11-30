@@ -621,8 +621,15 @@ class ESignatureWorkflowServiceTest {
         assertTrue(Files.exists(tempDir.resolve(created.getId()).resolve("document.pdf")));
     }
 
-    @Test
-    void emailOtpRequiresFreshDocumentBoundCodeBeforeSigning() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void emailOtpRequiresFreshDocumentBoundCodeBeforeSigning(boolean sealFails) throws Exception {
+        ESignatureKmsSealService sealer = mock(ESignatureKmsSealService.class);
+        if (sealFails) {
+            org.mockito.Mockito.doThrow(new java.io.IOException("KMS unavailable"))
+                    .when(sealer)
+                    .seal(org.mockito.ArgumentMatchers.any(Path.class));
+        }
         List<SigningNotificationMessage> messages = new ArrayList<>();
         SigningNotificationProvider email =
                 new SigningNotificationProvider() {
@@ -640,7 +647,7 @@ class ESignatureWorkflowServiceTest {
                 new ESignatureWorkflowService(
                         JsonMapper.builder().build(),
                         tempDir,
-                        new ESignaturePdfService(),
+                        new ESignaturePdfService(sealer),
                         null,
                         List.of(email));
         ESignatureCreateRequest create = orderedCreateRequest();
@@ -650,13 +657,29 @@ class ESignatureWorkflowServiceTest {
         String token = sent.getNotifications().getFirst().getToken();
         var signing = signRequest("First");
         assertThrows(ResponseStatusException.class, () -> service.sign(token, signing, actor));
+        org.mockito.Mockito.verifyNoInteractions(sealer);
         service.issueSigningOtp(token, signing);
         var matcher =
                 java.util.regex.Pattern.compile("\\b[0-9]{6}\\b")
                         .matcher(messages.getLast().body());
         assertTrue(matcher.find());
         signing.setOtp(matcher.group());
+        if (sealFails) {
+            Path previous = service.getDocumentPath(created.getId(), actor);
+            byte[] bytes = Files.readAllBytes(previous);
+            assertThrows(ResponseStatusException.class, () -> service.sign(token, signing, actor));
+            assertEquals(previous, service.getDocumentPath(created.getId(), actor));
+            assertArrayEquals(bytes, Files.readAllBytes(previous));
+            assertEquals(
+                    Status.SENT,
+                    service.getRequest(created.getId()).getRecipients().getFirst().getStatus());
+            assertEquals(0, service.getRequest(created.getId()).getDocumentRevision());
+            assertThrows(ResponseStatusException.class, () -> service.sign(token, signing, actor));
+            org.mockito.Mockito.verify(sealer).seal(org.mockito.ArgumentMatchers.any(Path.class));
+            return;
+        }
         var result = service.sign(token, signing, actor);
+        org.mockito.Mockito.verify(sealer).seal(org.mockito.ArgumentMatchers.any(Path.class));
         assertEquals(Status.SIGNED, result.getRequest().getRecipients().getFirst().getStatus());
         assertThrows(ResponseStatusException.class, () -> service.sign(token, signing, actor));
     }

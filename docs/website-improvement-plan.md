@@ -475,3 +475,21 @@ use mocked APIs and do not establish live email/KMS behavior. Remaining workstre
 - Email OTP proves access to the recipient mailbox, not verified legal identity or QES status. The
   eKYC reference flow is adapted to Stirling's providers; no eKYC credentials or deployment data were
   copied. The eight workstreams above remain incomplete until their acceptance checks are satisfied.
+
+### Transaction and KMS Increment (2026-11-30)
+
+- `315c26a8dc`: immutable recipient PDF revisions, published by atomic metadata replacement under
+  the existing request lock. Rendering and metadata-failure tests preserve the previously published
+  document; concurrency and idempotency tests inspect the committed revision.
+- Added opt-in `security.signing.workflowSeal` using the existing remote KMS digest-signing adapter.
+  Only successful email OTP consumption permits the seal call. The CMS signature is verified against
+  the server-owned certificate before the staged PDF can be published.
+- Added actual-PDF signature verification tests for successive seals, invalid remote signatures,
+  disabled/missing configuration, and workflow rollback with consumed OTP after provider failure.
+- Verification: 70 targeted backend tests pass with no skips across workflow, OTP, concurrency,
+  idempotency, KMS adapter/sealing, certificate controller, and PAdES suites. Compilation and formatting
+  pass. This targeted run remains below repository-wide coverage thresholds; no live provider or
+  full application/browser release qualification was performed for this backend increment.
+- Remaining acceptance: live n8n/KMS bridge configuration, target-reader interoperability, certificate
+  trust/revocation policy, operational retention sizing, and outage/power-loss recovery exercises.
+  This implementation is an organizational seal, not a claim of recipient identity or QES status.

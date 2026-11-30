@@ -63,8 +63,40 @@ The code is consumed under the same per-request lock as the signature itself, im
 the PDF revision is written. If that write then fails, the workflow records a
 `RECIPIENT_SIGNATURE_FAILED` audit event with the reason and `stepUpConsumed=true`, the response
 carries the `SIGNATURE_APPLY_FAILED` error code, and the signer must request a fresh code.
-This increment adds authorization to recipient signing; it does not itself add a KMS certificate seal
-to recipient-generated PDF revisions or connect to the eKYC production n8n deployment.
+An optional KMS organizational seal can now be applied to the staged PDF after successful OTP
+consumption and before publication. It does not connect automatically to the eKYC production n8n
+deployment or import its secrets.
+
+### KMS Seal Configuration
+
+Configure the existing `security.signing.kms` remote signer and additionally set:
+
+```yaml
+security:
+  signing:
+    workflowSeal:
+      enabled: true
+      keyId: "your-server-owned-key-id"
+      certificateChainPath: "/absolute/path/to/leaf-first-chain.pem"
+```
+
+The existing KMS bridge contract receives `keyId`, `algorithm`, `digestAlgorithm`, and base64
+`digest`, and returns base64 `signature`. Use the configured authorization header and an HTTPS
+bridge. The bridge must perform digest signing (as in eKYC's KMS flow), not hash the supplied digest
+again. Key selection and the public certificate chain are server-owned, never recipient inputs.
+This is an adapter contract, not a drop-in call to eKYC's JWT/request-id n8n endpoint.
+
+Sealing is disabled by default. When enabled, every successful `emailOtp` signature receives an
+incremental CAdES-detached PDF seal. Email-link/access-code workflows retain their existing behavior.
+An enabled but missing configuration, invalid/expired signing certificate, KMS failure, or signature
+that does not verify against the configured certificate aborts signing without publishing the PDF.
+The consumed OTP is not restored. The leaf must permit signing when key usage is present.
+
+The seal identifies the configured organization certificate; recipient consent and email verification
+remain audit evidence. It does not assert independently verified identity, qualified status, certificate
+trust, or current revocation status. TSA and long-term validation profiles remain available in the
+separate certificate-signing tool; they are not enabled for this workflow seal. Validate the deployed
+bridge, trust policy, and resulting PDF in your target readers before production rollout.
 
 ## Concurrency, Revisions, and Idempotency
 

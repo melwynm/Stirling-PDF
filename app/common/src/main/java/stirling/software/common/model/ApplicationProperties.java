@@ -501,11 +501,19 @@ public class ApplicationProperties {
 
         @Data
         public static class Signing {
+            private WorkflowSeal workflowSeal = new WorkflowSeal();
             private Kms kms = new Kms();
             private Pkcs11 pkcs11 = new Pkcs11();
             private RemoteSigner remote = new RemoteSigner();
             private RemoteSigner cloudKms = new RemoteSigner();
             private RemoteSigner qes = new RemoteSigner();
+
+            @Data
+            public static class WorkflowSeal {
+                private boolean enabled = false;
+                private String keyId = "";
+                private String certificateChainPath = "";
+            }
 
             @Data
             public static class Kms {
