@@ -115,8 +115,7 @@ class ESignatureWorkflowIdempotencyTest {
                 1, count(auditTypes(service, created.getId()), AuditEventType.DOCUMENT_UPDATED));
         assertEquals(
                 1, count(auditTypes(service, created.getId()), AuditEventType.RECIPIENT_SIGNED));
-        assertEquals(
-                2, countPdfRevisions(tempDir.resolve(created.getId()).resolve("document.pdf")));
+        assertEquals(2, countPdfRevisions(service.getDocumentPath(created.getId(), actor)));
     }
 
     @Test
@@ -194,8 +193,7 @@ class ESignatureWorkflowIdempotencyTest {
         assertEquals(1, count(types, AuditEventType.DOCUMENT_UPDATED));
         assertEquals(1, count(types, AuditEventType.RECIPIENT_SIGNED));
         assertEquals(1, service.getRequest(created.getId()).getDocumentRevision());
-        assertEquals(
-                2, countPdfRevisions(tempDir.resolve(created.getId()).resolve("document.pdf")));
+        assertEquals(2, countPdfRevisions(service.getDocumentPath(created.getId(), actor)));
     }
 
     @Test

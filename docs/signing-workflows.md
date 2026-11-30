@@ -1,5 +1,19 @@
 # Signing and E-Signature Workflows
 
+## PDF Revision Publication
+
+Recipient signing writes a new immutable `signed-revision-*.pdf` under the existing request lock.
+Only an atomic metadata replacement publishes that file as the current document, together with
+recipient state, audit entries, and idempotency results. Failed rendering leaves the previous PDF
+unchanged; failed metadata publication leaves any staged file unreferenced. Downloads resolve the
+committed metadata pointer, not a hardcoded `document.pdf` filename.
+
+Storage must support same-directory atomic replacement; unsupported filesystems fail closed.
+Keep the entire request directory when backing up or restoring. Prior revisions and unreferenced
+staged files are retained until request retention/deletion removes the directory; do not expose the
+directory as static content. This adds disk usage proportional to retained full revision files.
+This is not a distributed transaction with email/webhook providers or a power-loss durability claim.
+
 Stirling PDF provides visual signatures, certificate-backed PAdES signatures, recipient e-signature
 workflows, validation, trust-store management, signed-revision recovery, and explicit signature-field
 removal. The sender workspace is available through **Request Signatures**; all workflow capabilities are

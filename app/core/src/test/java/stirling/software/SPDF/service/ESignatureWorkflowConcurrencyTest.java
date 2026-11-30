@@ -89,7 +89,7 @@ class ESignatureWorkflowConcurrencyTest {
                 request.getRecipients().stream()
                         .allMatch(recipient -> recipient.getStatus() == Status.SIGNED));
 
-        Path document = tempDir.resolve(created.getId()).resolve("document.pdf");
+        Path document = service.getDocumentPath(created.getId(), actor);
         assertEquals(3, countPdfRevisions(document), "original plus one revision per signer");
         String text = extractText(document);
         assertTrue(text.contains("First Signer"), text);
@@ -149,7 +149,7 @@ class ESignatureWorkflowConcurrencyTest {
         ESignatureRequestView request = service.getRequest(created.getId());
         assertEquals(WorkflowStatus.COMPLETED, request.getStatus());
         assertEquals(1, request.getDocumentRevision());
-        Path document = tempDir.resolve(created.getId()).resolve("document.pdf");
+        Path document = service.getDocumentPath(created.getId(), actor);
         assertEquals(2, countPdfRevisions(document), "one incremental revision only");
         List<AuditEventType> types =
                 service.getAuditTrail(created.getId()).stream()
@@ -212,7 +212,7 @@ class ESignatureWorkflowConcurrencyTest {
         assertTrue(signedIndex >= 0, "signature audit event recorded: " + types);
         assertTrue(cancelledIndex >= 0, "cancellation audit event recorded: " + types);
         assertTrue(signedIndex < cancelledIndex, "signature precedes cancellation: " + types);
-        Path document = tempDir.resolve(created.getId()).resolve("document.pdf");
+        Path document = service.getDocumentPath(created.getId(), actor);
         assertEquals(2, countPdfRevisions(document));
         assertEquals(
                 sha256(document),
@@ -244,7 +244,7 @@ class ESignatureWorkflowConcurrencyTest {
         ESignatureActionResponse sent =
                 service.sendRequest(created.getId(), new ESignatureSendRequest(), actor);
         String token = tokenFor(sent, "recipient-1");
-        Path document = tempDir.resolve(created.getId()).resolve("document.pdf");
+        Path document = service.getDocumentPath(created.getId(), actor);
         String originalHash = sha256(document);
         Thread.sleep(1700);
 

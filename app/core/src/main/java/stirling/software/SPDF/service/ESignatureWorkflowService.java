@@ -4,7 +4,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -16,6 +15,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -937,17 +937,35 @@ public class ESignatureWorkflowService {
             stepUpConsumed = true;
         }
         ESignaturePdfService.AppliedRevision appliedRevision;
+        byte[] originalFields = objectMapper.writeValueAsBytes(workflow.getFields());
+        Path stagedDocument = null;
         try {
+            stagedDocument =
+                    Files.createTempFile(requestPath(workflow.getId()), "signed-revision-", ".pdf");
+            Files.copy(documentPath, stagedDocument, StandardCopyOption.REPLACE_EXISTING);
             appliedRevision =
                     pdfService.applyRecipientFields(
-                            documentPath, workflow.getFields(), recipient, request, now);
+                            stagedDocument, workflow.getFields(), recipient, request, now);
         } catch (IOException | RuntimeException e) {
+            if (stagedDocument != null) {
+                try {
+                    Files.deleteIfExists(stagedDocument);
+                } catch (IOException cleanupFailure) {
+                    e.addSuppressed(cleanupFailure);
+                }
+            }
+            workflow.setFields(
+                    new ArrayList<>(
+                            Arrays.asList(
+                                    objectMapper.readValue(originalFields, SigningField[].class))));
             if (!stepUpConsumed) {
                 throw e;
             }
             recordSignatureFailure(workflow, recipient, e);
             throw signatureFailure(e);
         }
+        // Metadata is the commit pointer. Never overwrite bytes referenced by a committed revision.
+        workflow.setDocumentFileName(stagedDocument.getFileName().toString());
         if (appliedRevision.fieldCount() > 0) {
             workflow.setDocumentRevision(workflow.getDocumentRevision() + 1);
             addAudit(
@@ -1349,8 +1367,8 @@ public class ESignatureWorkflowService {
                     metadataPath,
                     StandardCopyOption.REPLACE_EXISTING,
                     StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(tempFile, metadataPath, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(tempFile);
         }
     }
 

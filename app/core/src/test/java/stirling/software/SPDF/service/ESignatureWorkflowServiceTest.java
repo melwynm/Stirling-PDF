@@ -1,7 +1,9 @@
 package stirling.software.SPDF.service;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -493,6 +495,8 @@ class ESignatureWorkflowServiceTest {
         ESignatureRequestView created = service.createRequest(pdfFile(), request, actor);
         ESignatureActionResponse sent =
                 service.sendRequest(created.getId(), new ESignatureSendRequest(), actor);
+        Path previousDocument = service.getDocumentPath(created.getId(), actor);
+        byte[] previousBytes = Files.readAllBytes(previousDocument);
         ESignatureActionResponse signed =
                 service.sign(
                         sent.getNotifications().getFirst().getToken(),
@@ -500,6 +504,8 @@ class ESignatureWorkflowServiceTest {
                         actor);
 
         assertEquals(1, signed.getRequest().getDocumentRevision());
+        assertNotEquals(previousDocument, service.getDocumentPath(created.getId(), actor));
+        assertArrayEquals(previousBytes, Files.readAllBytes(previousDocument));
         assertEquals("Visible Signer", signed.getRequest().getFields().getFirst().getValue());
         assertNotNull(signed.getRequest().getFields().getFirst().getCompletedAt());
         assertEquals(
@@ -509,6 +515,87 @@ class ESignatureWorkflowServiceTest {
                         .findFirst()
                         .orElseThrow()
                         .getType());
+    }
+
+    @Test
+    void failedPdfWriteLeavesPublishedDocumentAndFieldsUnchanged() throws Exception {
+        ESignaturePdfService failingPdfService =
+                new ESignaturePdfService() {
+                    @Override
+                    public AppliedRevision applyRecipientFields(
+                            Path path,
+                            List<SigningField> fields,
+                            stirling.software.SPDF.model.signing.SigningRecipient recipient,
+                            ESignatureSignRequest request,
+                            java.time.Instant signedAt)
+                            throws java.io.IOException {
+                        Files.writeString(path, "incomplete PDF");
+                        fields.getFirst().setValue("must not commit");
+                        throw new java.io.IOException("Injected rendering failure");
+                    }
+                };
+        service =
+                new ESignatureWorkflowService(
+                        JsonMapper.builder().build(), tempDir, failingPdfService);
+        ESignatureCreateRequest request = new ESignatureCreateRequest();
+        ESignatureRecipientRequest recipient = recipient("Signer", "signer@example.com", 1);
+        recipient.setId("recipient-1");
+        request.setRecipients(List.of(recipient));
+        request.setFields(List.of(signatureField("recipient-1", 0.5, 0.75, 0.35, 0.1)));
+        var created = service.createRequest(pdfFile(), request, actor);
+        var sent = service.sendRequest(created.getId(), new ESignatureSendRequest(), actor);
+        Path published = service.getDocumentPath(created.getId(), actor);
+        byte[] original = Files.readAllBytes(published);
+        Path metadata = tempDir.resolve(created.getId()).resolve("metadata.json");
+        byte[] originalMetadata = Files.readAllBytes(metadata);
+        assertThrows(
+                java.io.IOException.class,
+                () ->
+                        service.sign(
+                                sent.getNotifications().getFirst().getToken(),
+                                signRequest("Signer"),
+                                actor));
+        assertArrayEquals(original, Files.readAllBytes(published));
+        assertArrayEquals(originalMetadata, Files.readAllBytes(metadata));
+        try (var files = Files.list(published.getParent())) {
+            assertFalse(
+                    files.anyMatch(
+                            path -> path.getFileName().toString().startsWith("signed-revision-")));
+        }
+    }
+
+    @Test
+    void metadataCommitFailureDoesNotPublishTheStagedPdf() throws Exception {
+        var mapper = org.mockito.Mockito.spy(JsonMapper.builder().build());
+        service = new ESignatureWorkflowService(mapper, tempDir);
+        var created = service.createRequest(pdfFile(), orderedCreateRequest(), actor);
+        var sent = service.sendRequest(created.getId(), new ESignatureSendRequest(), actor);
+        Path published = service.getDocumentPath(created.getId(), actor);
+        byte[] original = Files.readAllBytes(published);
+        Path metadata = tempDir.resolve(created.getId()).resolve("metadata.json");
+        byte[] originalMetadata = Files.readAllBytes(metadata);
+        org.mockito.Mockito.doAnswer(
+                        invocation -> {
+                            if (invocation.getArgument(0)
+                                    instanceof
+                                    stirling.software.SPDF.model.esign.ESignatureWorkflow) {
+                                throw new IllegalStateException(
+                                        "Injected metadata persistence failure");
+                            }
+                            return invocation.callRealMethod();
+                        })
+                .when(mapper)
+                .writeValueAsBytes(org.mockito.ArgumentMatchers.any(Object.class));
+        assertThrows(
+                IllegalStateException.class,
+                () ->
+                        service.sign(
+                                sent.getNotifications().getFirst().getToken(),
+                                signRequest("Signer"),
+                                actor));
+        assertArrayEquals(original, Files.readAllBytes(published));
+        assertArrayEquals(originalMetadata, Files.readAllBytes(metadata));
+        assertEquals(published, service.getDocumentPath(created.getId(), actor));
     }
 
     @Test
