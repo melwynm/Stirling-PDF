@@ -1675,8 +1675,9 @@ class StirlingMcpHealthChecker:
         temp_root = executor.output_dir / "mcp" / "tmp"
         try:
             temp_root.mkdir(parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile(prefix="health-", suffix=".tmp", dir=temp_root, delete=False) as handle:
-                health_path = Path(handle.name)
+            # tempfile can retry denied Windows ACL writes as name collisions; fail promptly instead.
+            health_path = temp_root / f"health-{uuid.uuid4().hex}.tmp"
+            with health_path.open("xb") as handle:
                 handle.write(b"ok")
             health_path.unlink(missing_ok=True)
         except OSError as exc:

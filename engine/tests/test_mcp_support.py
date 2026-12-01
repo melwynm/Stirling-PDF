@@ -15,11 +15,32 @@ import models
 from mcp_support import (
     FrontendOperationMetadataResolver,
     MultipartEndpointExecutor,
+    StirlingMcpHealthChecker,
     StirlingMcpToolRegistry,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _FIXTURE_PDF = _REPO_ROOT / "testing" / "test_pdf_1.pdf"
+
+
+@pytest.fixture(autouse=True)
+def isolated_mcp_output(monkeypatch: MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr("mcp_support._DEFAULT_OUTPUT_DIR", tmp_path)
+
+
+def test_filesystem_health_reports_denied_write_without_retrying(monkeypatch: MonkeyPatch) -> None:
+    attempts = 0
+
+    def denied_open(path: Path, mode: str):
+        nonlocal attempts
+        attempts += 1
+        assert mode == "xb"
+        raise PermissionError("test output is read-only")
+
+    monkeypatch.setattr(Path, "open", denied_open)
+    result = StirlingMcpHealthChecker()._check_filesystem()
+    assert result["status"] == "fail"
+    assert attempts == 1
 
 
 def _json_payload(payload: dict[str, Any]) -> dict[str, Any]:
