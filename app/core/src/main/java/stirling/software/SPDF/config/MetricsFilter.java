@@ -1,6 +1,7 @@
 package stirling.software.SPDF.config;
 
 import java.io.IOException;
+import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -22,6 +23,10 @@ import stirling.software.common.util.RequestUriUtils;
 @RequiredArgsConstructor
 public class MetricsFilter extends OncePerRequestFilter {
 
+    /** Signing links carry a bearer token in the path, which must not reach usage metrics. */
+    private static final Pattern SIGNING_TOKEN =
+            Pattern.compile("(/e-sign/recipients/|/sign-request/)[^/]+");
+
     private final MeterRegistry meterRegistry;
 
     @Override
@@ -37,7 +42,7 @@ public class MetricsFilter extends OncePerRequestFilter {
                     Counter.builder("http.requests")
                             .tag("session", sessionId)
                             .tag("method", request.getMethod())
-                            .tag("uri", uri)
+                            .tag("uri", SIGNING_TOKEN.matcher(uri).replaceAll("$1{token}"))
                             .register(meterRegistry);
 
             counter.increment();
