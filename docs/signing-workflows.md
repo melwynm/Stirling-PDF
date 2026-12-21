@@ -38,7 +38,14 @@ rotate API credentials, and test TSA, OCSP, CRL, and trust anchors before produc
 4. Create a draft, send it, and monitor status in the workflow dashboard.
 5. Download the completed PDF and tamper-evident evidence report.
 
-Signing links contain random tokens whose hashes, not plaintext values, are persisted. Access codes are
+Field `bounds` are fractions of the page's crop box from its top left corner, ignoring any rotation stored
+in the page. On a rotated page the mark is still drawn upright inside that box. Text anchors match and
+offset on the page as it is shown.
+
+Signing links contain random tokens whose hashes, not plaintext values, are persisted. Because the link
+cannot be repeated, every reminder or resend issues a new one. The ten most recent earlier links stay valid,
+so a recipient who already has the document open can finish. To revoke them, for example after a link was
+sent to the wrong person, send again with `rotateTokens: true`. Access codes are
 also hashed. Templates never persist reusable access codes; supply those recipient values when a template
 is instantiated. Owner-scoped operations intentionally return not found for another user's resources.
 
@@ -86,11 +93,14 @@ bridge. The bridge must perform digest signing (as in eKYC's KMS flow), not hash
 again. Key selection and the public certificate chain are server-owned, never recipient inputs.
 This is an adapter contract, not a drop-in call to eKYC's JWT/request-id n8n endpoint.
 
-Sealing is disabled by default. When enabled, every successful `emailOtp` signature receives an
-incremental CAdES-detached PDF seal. Email-link/access-code workflows retain their existing behavior.
+Sealing is disabled by default. When enabled, a request with at least one `emailOtp` signer receives one
+incremental CAdES-detached PDF seal, applied with the final signature so that it covers the finished
+document. Sealing each step would leave earlier seals reported as modified, because the next recipient's
+marks change a sealed page. A request that is declined, cancelled, or expires is therefore never sealed.
+Requests that use only email links or access codes are not sealed.
 An enabled but missing configuration, invalid/expired signing certificate, KMS failure, or signature
 that does not verify against the configured certificate aborts signing without publishing the PDF.
-The consumed OTP is not restored. The leaf must permit signing when key usage is present.
+The consumed OTP is not restored. If the final signer does not use a code, they can simply submit again. The leaf must permit signing when key usage is present.
 
 The seal identifies the configured organization certificate; recipient consent and email verification
 remain audit evidence. It does not assert independently verified identity, qualified status, certificate
@@ -165,9 +175,17 @@ Problem Details error responses carry a `code` property for these outcomes:
 `RECIPIENT_STATE_INVALID`, `SIGNING_ORDER_BLOCKED`, and `SIGNATURE_APPLY_FAILED`. Expired and
 cancelled links keep returning `410`.
 
-The PDF revision and the metadata are still two files replaced one after the other. The lock stops
-concurrent writers from interleaving, but a crash between the two writes can leave a PDF revision
-that the metadata does not reference; startup recovery for that case is roadmap item 1.4.
+The metadata is the single commit point, so a crash while signing leaves the previous revision current.
+It can also leave an unreferenced `signed-revision-*.pdf` behind; startup cleanup for that case is roadmap
+item 1.4.
+
+## Signer IP Addresses
+
+The IP address in the audit trail and evidence report comes from the network connection. `X-Forwarded-For`
+is followed only through the proxies in `security.signing.trustedProxies`, a list of IP addresses and CIDR
+ranges that defaults to loopback and private networks. If the reverse proxy has a public address, add it;
+otherwise the proxy's own address is recorded. If untrusted clients share a private network with Stirling,
+list only the proxy.
 
 ## Templates and Automation
 
@@ -204,7 +222,7 @@ rewrites the document, invalidates cryptographic evidence, and requires explicit
 ## Migration
 
 Workflow metadata is versioned. Version 0 records are normalized to version 1, legacy plaintext signing
-tokens are one-way hashed and removed, and missing collections/authentication records are restored. A
+tokens are one-way hashed and removed (their links keep working), and missing collections/authentication records are restored. A
 workflow from a newer unsupported model version is rejected to prevent silent data loss. Back up the
 workflow directory before upgrading and verify representative active and archived requests after upgrade.
 

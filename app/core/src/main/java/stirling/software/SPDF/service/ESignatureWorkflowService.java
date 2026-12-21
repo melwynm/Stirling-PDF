@@ -100,6 +100,7 @@ public class ESignatureWorkflowService {
     private static final Duration AUTHENTICATION_LOCK_DURATION = Duration.ofMinutes(15);
     private static final int MAX_WEBHOOK_ATTEMPTS = 8;
     private static final int MAX_NOTIFICATION_ATTEMPTS = 3;
+    private static final int MAX_PREVIOUS_TOKENS = 10;
     private static final Pattern SAFE_ID_PATTERN = Pattern.compile("^[a-zA-Z0-9-]+$");
     private static final Pattern PDF_EXTENSION_PATTERN = Pattern.compile("(?i).*\\.pdf$");
     private static final Pattern IDEMPOTENCY_KEY_PATTERN =
@@ -837,7 +838,7 @@ public class ESignatureWorkflowService {
                     }
                     return otpService(workflow)
                             .issue(
-                                    sha256(token.getBytes(StandardCharsets.UTF_8)),
+                                    stepUpKey(recipient),
                                     signingIntentBinding(workflow, recipient, request),
                                     code ->
                                             provider.send(
@@ -854,6 +855,11 @@ public class ESignatureWorkflowService {
     private SigningOtpService otpService(ESignatureWorkflow workflow) {
         return new SigningOtpService(
                 objectMapper, requestPath(workflow.getId()).resolve(".step-up"), Clock.systemUTC());
+    }
+
+    /** One challenge and attempt budget per recipient, however many of their links are valid. */
+    private String stepUpKey(SigningRecipient recipient) {
+        return sha256(recipient.getId().getBytes(StandardCharsets.UTF_8));
     }
 
     private String signingIntentBinding(
@@ -900,7 +906,7 @@ public class ESignatureWorkflowService {
                             request.getExpectedWorkflowRevision(),
                             signFingerprint(request),
                             ESignatureActionResponse.class,
-                            () -> applySignature(workflow, recipient, token, request, signer));
+                            () -> applySignature(workflow, recipient, request, signer));
                 });
     }
 
@@ -913,7 +919,6 @@ public class ESignatureWorkflowService {
     private ESignatureActionResponse applySignature(
             ESignatureWorkflow workflow,
             SigningRecipient recipient,
-            String token,
             ESignatureSignRequest request,
             ActorContext actor)
             throws IOException {
@@ -931,7 +936,7 @@ public class ESignatureWorkflowService {
             }
             otpService(workflow)
                     .consume(
-                            sha256(token.getBytes(StandardCharsets.UTF_8)),
+                            stepUpKey(recipient),
                             signingIntentBinding(workflow, recipient, request),
                             request.getOtp());
             stepUpConsumed = true;
@@ -946,7 +951,7 @@ public class ESignatureWorkflowService {
             appliedRevision =
                     pdfService.applyRecipientFields(
                             stagedDocument, workflow.getFields(), recipient, request, now);
-            if (stepUpConsumed) {
+            if (completesVerifiedRequest(workflow, recipient)) {
                 appliedRevision = pdfService.sealVerifiedRevision(stagedDocument, appliedRevision);
             }
         } catch (IOException | RuntimeException e) {
@@ -1032,6 +1037,28 @@ public class ESignatureWorkflowService {
             notifications.addAll(activateNextOrderedRecipients(workflow, signerActor));
         }
         return actionResponse(workflow, notifications);
+    }
+
+    /**
+     * The organizational seal covers the finished document. Sealing earlier would let the next
+     * recipient's marks alter a page that is already sealed, which PDF readers report as an
+     * unauthorized change. Called before the recipient is marked as signed.
+     */
+    private boolean completesVerifiedRequest(ESignatureWorkflow workflow, SigningRecipient signer) {
+        List<SigningRecipient> signers =
+                workflow.getRecipients().stream()
+                        .filter(recipient -> recipient.getRole() != SigningRecipient.Role.CC)
+                        .toList();
+        return signers.stream()
+                        .allMatch(
+                                recipient ->
+                                        recipient == signer
+                                                || recipient.getStatus() == Status.SIGNED)
+                && signers.stream()
+                        .anyMatch(
+                                recipient ->
+                                        recipient.getAuthentication().getMethod()
+                                                == Method.EMAIL_OTP);
     }
 
     private void recordSignatureFailure(
@@ -1720,9 +1747,7 @@ public class ESignatureWorkflowService {
             String message,
             boolean rotateToken,
             String eventType) {
-        String signingToken = generateToken();
-        recipient.setSigningTokenHash(hashToken(signingToken));
-        recipient.setSigningToken(null);
+        String signingToken = issueToken(recipient, rotateToken);
 
         String baseUrl = defaultIfBlank(publicBaseUrl, workflow.getPublicBaseUrl());
         String signingPath = "/sign-request/" + signingToken;
@@ -1772,9 +1797,7 @@ public class ESignatureWorkflowService {
             if (recipient.getRole() != SigningRecipient.Role.CC) {
                 continue;
             }
-            String token = generateToken();
-            recipient.setSigningTokenHash(hashToken(token));
-            recipient.setSigningToken(null);
+            String token = issueToken(recipient, false);
             String documentPath = "/api/v1/security/e-sign/recipients/" + token + "/download";
             String baseUrl = workflow.getPublicBaseUrl();
             ESignatureNotification copy = new ESignatureNotification();
@@ -1887,22 +1910,14 @@ public class ESignatureWorkflowService {
         return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
-    private String hashToken(String token) {
-        try {
-            byte[] digest =
-                    MessageDigest.getInstance("SHA-256")
-                            .digest(token.getBytes(StandardCharsets.UTF_8));
-            return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 is unavailable", e);
-        }
-    }
-
     private boolean tokenMatches(SigningRecipient recipient, String candidate) {
         if (StringUtils.hasText(recipient.getSigningTokenHash())) {
-            byte[] expected = recipient.getSigningTokenHash().getBytes(StandardCharsets.US_ASCII);
-            byte[] actual = hashToken(candidate).getBytes(StandardCharsets.US_ASCII);
-            return MessageDigest.isEqual(expected, actual);
+            if (SigningTokenHasher.matches(recipient.getSigningTokenHash(), candidate)) {
+                return true;
+            }
+            return recipient.getPreviousSigningTokenHashes() != null
+                    && recipient.getPreviousSigningTokenHashes().stream()
+                            .anyMatch(hash -> SigningTokenHasher.matches(hash, candidate));
         }
         if (!StringUtils.hasText(recipient.getSigningToken())) {
             return false;
@@ -1910,6 +1925,31 @@ public class ESignatureWorkflowService {
         return MessageDigest.isEqual(
                 recipient.getSigningToken().getBytes(StandardCharsets.UTF_8),
                 candidate.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Issues a new link token. Only hashes are stored, so a reminder cannot repeat the earlier
+     * link; that link stays valid, because the recipient may have it open, unless the sender asked
+     * to rotate the tokens.
+     */
+    private String issueToken(SigningRecipient recipient, boolean revokeEarlierLinks) {
+        List<String> previous = new ArrayList<>();
+        if (!revokeEarlierLinks) {
+            if (recipient.getPreviousSigningTokenHashes() != null) {
+                previous.addAll(recipient.getPreviousSigningTokenHashes());
+            }
+            if (StringUtils.hasText(recipient.getSigningTokenHash())) {
+                previous.add(recipient.getSigningTokenHash());
+            }
+            if (previous.size() > MAX_PREVIOUS_TOKENS) {
+                previous = previous.subList(previous.size() - MAX_PREVIOUS_TOKENS, previous.size());
+            }
+        }
+        String token = generateToken();
+        recipient.setPreviousSigningTokenHashes(new ArrayList<>(previous));
+        recipient.setSigningTokenHash(SigningTokenHasher.hash(token));
+        recipient.setSigningToken(null);
+        return token;
     }
 
     private ESignatureActionResponse actionResponse(

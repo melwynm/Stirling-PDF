@@ -15,6 +15,9 @@ import stirling.software.SPDF.model.signing.SigningRecipient;
 
 class ESignatureWorkflowMigrationServiceTest {
 
+    private static final String LEGACY_HEX =
+            "f8c58ba52fe62a13fa6d5d75efcd73654b2d64f0d85f41fec2b2f2f7e950b3c1";
+
     private final ESignatureWorkflowMigrationService service =
             new ESignatureWorkflowMigrationService();
 
@@ -42,6 +45,23 @@ class ESignatureWorkflowMigrationServiceTest {
         assertNotNull(migrated.getFields());
         assertNotNull(migrated.getAuditTrail());
         assertNotNull(migrated.getWebhookDeliveries());
+    }
+
+    @Test
+    void repairsTokenHashesThatEarlierBuildsMigratedToHexadecimal() {
+        ESignatureWorkflow workflow = new ESignatureWorkflow();
+        SigningRecipient recipient = new SigningRecipient();
+        // SHA-256 of "legacy-secret-token" as earlier builds stored it.
+        recipient.setSigningTokenHash(LEGACY_HEX);
+        workflow.setRecipients(new java.util.ArrayList<>(java.util.List.of(recipient)));
+
+        service.migrate(workflow);
+
+        assertEquals(
+                SigningTokenHasher.hash("legacy-secret-token"), recipient.getSigningTokenHash());
+        service.migrate(workflow);
+        assertEquals(
+                SigningTokenHasher.hash("legacy-secret-token"), recipient.getSigningTokenHash());
     }
 
     @Test

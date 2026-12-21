@@ -518,6 +518,34 @@ class ESignatureWorkflowServiceTest {
     }
 
     @Test
+    void migratedLegacySigningLinkStillOpensAndSigns() throws Exception {
+        ESignatureCreateRequest request = new ESignatureCreateRequest();
+        ESignatureRecipientRequest recipient = recipient("Signer", "signer@example.com", 1);
+        recipient.setId("recipient-1");
+        request.setRecipients(List.of(recipient));
+        request.setFields(List.of(signatureField("recipient-1", 0.5, 0.75, 0.35, 0.1)));
+        var created = service.createRequest(pdfFile(), request, actor);
+        service.sendRequest(created.getId(), new ESignatureSendRequest(), actor);
+
+        // Rewrite the stored request the way a version-0 build left it: plaintext token, no hash.
+        Path metadata = tempDir.resolve(created.getId()).resolve("metadata.json");
+        JsonMapper mapper = JsonMapper.builder().build();
+        var root = (tools.jackson.databind.node.ObjectNode) mapper.readTree(metadata.toFile());
+        root.put("modelVersion", 0);
+        var stored = (tools.jackson.databind.node.ObjectNode) root.get("recipients").get(0);
+        stored.put("signingToken", "legacy-secret-token");
+        stored.putNull("signingTokenHash");
+        mapper.writeValue(metadata.toFile(), root);
+
+        assertEquals(
+                created.getId(),
+                service.getTokenContext("legacy-secret-token").getRequest().getId());
+        var signed = service.sign("legacy-secret-token", signRequest("Signer"), actor);
+        assertEquals(WorkflowStatus.COMPLETED, signed.getRequest().getStatus());
+        assertFalse(Files.readString(metadata).contains("legacy-secret-token"));
+    }
+
+    @Test
     void failedPdfWriteLeavesPublishedDocumentAndFieldsUnchanged() throws Exception {
         ESignaturePdfService failingPdfService =
                 new ESignaturePdfService() {
@@ -651,6 +679,8 @@ class ESignatureWorkflowServiceTest {
                         null,
                         List.of(email));
         ESignatureCreateRequest create = orderedCreateRequest();
+        create.setRecipients(List.of(create.getRecipients().getFirst()));
+        create.setFields(List.of(create.getFields().getFirst()));
         create.getRecipients().getFirst().setAuthenticationMethod(Method.EMAIL_OTP);
         var created = service.createRequest(pdfFile(), create, actor);
         var sent = service.sendRequest(created.getId(), new ESignatureSendRequest(), actor);
