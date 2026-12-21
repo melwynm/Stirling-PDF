@@ -91,6 +91,7 @@ public class SigningField {
         }
     }
 
+    /** Fractions of the crop box from its top left corner, ignoring the page's rotation. */
     @Data
     @NoArgsConstructor
     public static class NormalizedBounds {
@@ -106,6 +107,31 @@ public class SigningField {
             y = source.y;
             width = source.width;
             height = source.height;
+        }
+
+        /** The same box measured on the page after it is turned clockwise by the given degrees. */
+        public NormalizedBounds rotated(int degrees) {
+            NormalizedBounds turned = new NormalizedBounds(this);
+            switch (Math.floorMod(degrees, 360)) {
+                case 90 -> {
+                    turned.x = 1 - y - height;
+                    turned.y = x;
+                    turned.width = height;
+                    turned.height = width;
+                }
+                case 180 -> {
+                    turned.x = 1 - x - width;
+                    turned.y = 1 - y - height;
+                }
+                case 270 -> {
+                    turned.x = y;
+                    turned.y = 1 - x - width;
+                    turned.width = height;
+                    turned.height = width;
+                }
+                default -> {}
+            }
+            return turned;
         }
 
         public boolean isWithinPage() {

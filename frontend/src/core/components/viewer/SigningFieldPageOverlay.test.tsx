@@ -85,6 +85,55 @@ describe('SigningFieldPageOverlay', () => {
     }));
   });
 
+  // The page is 600x800 before rotation. Dropping at 25% across and 40% down the screen must
+  // store the matching spot of the unrotated page, whatever turned the page.
+  it.each([
+    { pageRotation: 1, viewRotation: 0, bounds: { x: 0.35, y: 0.61, width: 0.1, height: 0.28 } },
+    { pageRotation: 2, viewRotation: 0, bounds: { x: 0.61, y: 0.55, width: 0.28, height: 0.1 } },
+    { pageRotation: 3, viewRotation: 0, bounds: { x: 0.55, y: 0.11, width: 0.1, height: 0.28 } },
+    { pageRotation: 0, viewRotation: 1, bounds: { x: 0.26, y: 0.7, width: 0.28, height: 0.1 } },
+  ])('stores unrotated bounds for page rotation $pageRotation and view rotation $viewRotation', ({
+    pageRotation,
+    viewRotation,
+    bounds,
+  }) => {
+    render(
+      <MantineProvider>
+        <SigningFieldPageOverlay
+          pageIndex={0}
+          pageWidth={600}
+          pageHeight={800}
+          pageRotation={pageRotation}
+          viewRotation={viewRotation}
+        />
+      </MantineProvider>,
+    );
+    const canvas = screen.getByLabelText('requestSignatures.fieldCanvas');
+    const sideways = (pageRotation + viewRotation) % 2 === 1;
+    const width = sideways ? 800 : 600;
+    const height = sideways ? 600 : 800;
+    expect(canvas.style.width).toBe(`${width}px`);
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, width, height));
+    const dropEvent = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperties(dropEvent, {
+      clientX: { value: width * 0.25 },
+      clientY: { value: height * 0.4 },
+      dataTransfer: {
+        value: {
+          types: [SIGNING_FIELD_DRAG_TYPE],
+          getData: () => JSON.stringify({ type: 'signature', recipientId: 'recipient-1' }),
+        },
+      },
+    });
+    fireEvent(canvas, dropEvent);
+
+    const stored = mocks.addField.mock.calls[0][0].bounds;
+    expect(stored.x).toBeCloseTo(bounds.x);
+    expect(stored.y).toBeCloseTo(bounds.y);
+    expect(stored.width).toBeCloseTo(bounds.width);
+    expect(stored.height).toBeCloseTo(bounds.height);
+  });
+
   it('removes a focused field with the Delete key', () => {
     mocks.fields = [{
       id: 'field-1',

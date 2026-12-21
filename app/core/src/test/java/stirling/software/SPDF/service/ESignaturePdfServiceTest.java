@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -16,9 +17,12 @@ import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.rendering.PDFRenderer;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import stirling.software.SPDF.model.api.esign.ESignatureSignRequest;
 import stirling.software.SPDF.model.signing.SigningField;
@@ -67,6 +71,58 @@ class ESignaturePdfServiceTest {
             String textContent = new PDFTextStripper().getText(revisedDocument);
             assertTrue(textContent.contains("Ada Lovelace"));
             assertTrue(textContent.contains("Approved for release"));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 90, 180, 270})
+    void placesUprightFieldsWhereTheRotatedAndCroppedPageShowsThem(int rotation) throws Exception {
+        Path pdfPath = tempDir.resolve("rotated-" + rotation + ".pdf");
+        try (PDDocument document = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.LETTER);
+            page.setCropBox(new PDRectangle(30, 50, 500, 700));
+            page.setRotation(rotation);
+            document.addPage(page);
+            document.save(pdfPath.toFile());
+        }
+        SigningRecipient recipient = new SigningRecipient();
+        recipient.setId("recipient-1");
+        recipient.setName("Ada Lovelace");
+        SigningField signature = field("signature-1", SigningField.Type.SIGNATURE, 0.1, 0.7);
+        // The box above is where the reader sees the field; stored bounds ignore the rotation.
+        signature.setBounds(signature.getBounds().rotated(-rotation));
+
+        new ESignaturePdfService()
+                .applyRecipientFields(
+                        pdfPath,
+                        List.of(signature),
+                        recipient,
+                        new ESignatureSignRequest(),
+                        Instant.parse("2026-07-11T12:00:00Z"));
+
+        try (PDDocument document = Loader.loadPDF(pdfPath.toFile())) {
+            BufferedImage shown = new PDFRenderer(document).renderImage(0);
+            int left = shown.getWidth();
+            int top = shown.getHeight();
+            int right = -1;
+            int bottom = -1;
+            for (int y = 0; y < shown.getHeight(); y++) {
+                for (int x = 0; x < shown.getWidth(); x++) {
+                    if ((shown.getRGB(x, y) & 0xFF) < 128) {
+                        left = Math.min(left, x);
+                        right = Math.max(right, x);
+                        top = Math.min(top, y);
+                        bottom = Math.max(bottom, y);
+                    }
+                }
+            }
+            assertTrue(right >= 0, "the signature is visible");
+            String drawn = left + "," + top + " to " + right + "," + bottom;
+            assertTrue(left >= 0.1 * shown.getWidth() - 1, drawn);
+            assertTrue(right <= 0.45 * shown.getWidth() + 1, drawn);
+            assertTrue(top >= 0.7 * shown.getHeight() - 1, drawn);
+            assertTrue(bottom <= 0.78 * shown.getHeight() + 1, drawn);
+            assertTrue(right - left > bottom - top, "text reads left to right: " + drawn);
         }
     }
 

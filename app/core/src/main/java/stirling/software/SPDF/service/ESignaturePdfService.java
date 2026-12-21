@@ -29,6 +29,7 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.util.Matrix;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -136,22 +137,43 @@ public class ESignaturePdfService {
                         - (float)
                                 ((field.getBounds().getY() + field.getBounds().getHeight())
                                         * cropBox.getHeight());
+        // Bounds ignore the page's rotation, but the mark must read upright once it is applied.
+        boolean sideways = page.getRotation() % 180 != 0;
+        float shownWidth = sideways ? height : width;
+        float shownHeight = sideways ? width : height;
 
         String value = resolveValue(field, recipient, request, signedAt);
         try (PDPageContentStream content =
                 new PDPageContentStream(document, page, AppendMode.APPEND, true, true)) {
+            content.transform(uprightInBox(page.getRotation(), x, y, width, height));
             if ((field.getType() == SigningField.Type.SIGNATURE
                             || field.getType() == SigningField.Type.INITIALS)
                     && StringUtils.hasText(request.getSignatureDataUrl())) {
                 drawSignatureImage(
-                        document, content, request.getSignatureDataUrl(), x, y, width, height);
+                        document,
+                        content,
+                        request.getSignatureDataUrl(),
+                        0,
+                        0,
+                        shownWidth,
+                        shownHeight);
                 field.setValue("signed");
             } else {
-                drawText(content, font, value, x, y, width, height);
+                drawText(content, font, value, 0, 0, shownWidth, shownHeight);
                 field.setValue(value);
             }
         }
         field.setCompletedAt(signedAt);
+    }
+
+    /** Places the origin at the corner of the box that is shown bottom left on a rotated page. */
+    private Matrix uprightInBox(int rotation, float x, float y, float width, float height) {
+        return switch (rotation) {
+            case 90 -> new Matrix(0, 1, -1, 0, x + width, y);
+            case 180 -> new Matrix(-1, 0, 0, -1, x + width, y + height);
+            case 270 -> new Matrix(0, -1, 1, 0, x, y + height);
+            default -> new Matrix(1, 0, 0, 1, x, y);
+        };
     }
 
     private String resolveValue(

@@ -7,6 +7,7 @@ import java.util.Locale;
 
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.pdfbox.text.TextPosition;
 import org.springframework.http.HttpStatus;
@@ -60,7 +61,7 @@ public class SigningAnchorService {
         bounds.setY(clamp(match.y() + anchor.getOffsetY(), 0, 1 - anchor.getHeight()));
         bounds.setWidth(anchor.getWidth());
         bounds.setHeight(anchor.getHeight());
-        field.setBounds(bounds);
+        field.setBounds(bounds.rotated(-match.pageRotation()));
         field.getMetadata().put("anchorText", anchor.getText());
         return field;
     }
@@ -93,14 +94,20 @@ public class SigningAnchorService {
         @Override
         protected void writeString(String text, List<TextPosition> positions) {
             if (positions.isEmpty()) return;
-            float pageWidth = getCurrentPage().getCropBox().getWidth();
-            float pageHeight = getCurrentPage().getCropBox().getHeight();
+            // Match and offset on the page as shown; toField converts to unrotated bounds.
+            PDPage page = getCurrentPage();
+            boolean sideways = page.getRotation() % 180 != 0;
+            float cropWidth = page.getCropBox().getWidth();
+            float cropHeight = page.getCropBox().getHeight();
+            float pageWidth = sideways ? cropHeight : cropWidth;
+            float pageHeight = sideways ? cropWidth : cropHeight;
             runs.add(
                     new TextRun(
                             text,
                             getCurrentPageNo() - 1,
-                            positions.getFirst().getXDirAdj() / pageWidth,
-                            positions.getFirst().getYDirAdj() / pageHeight));
+                            page.getRotation(),
+                            positions.getFirst().getX() / pageWidth,
+                            positions.getFirst().getY() / pageHeight));
         }
 
         List<TextRun> find(String needle, boolean matchCase) {
@@ -114,5 +121,5 @@ public class SigningAnchorService {
         }
     }
 
-    private record TextRun(String text, int pageIndex, double x, double y) {}
+    private record TextRun(String text, int pageIndex, int pageRotation, double x, double y) {}
 }
