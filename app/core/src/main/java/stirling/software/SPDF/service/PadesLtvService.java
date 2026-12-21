@@ -61,6 +61,7 @@ import org.bouncycastle.cert.ocsp.OCSPRespBuilder;
 import org.bouncycastle.operator.DigestCalculator;
 import org.bouncycastle.operator.jcajce.JcaContentVerifierProviderBuilder;
 import org.bouncycastle.operator.jcajce.JcaDigestCalculatorProviderBuilder;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import stirling.software.common.service.SsrfProtectionService;
@@ -88,6 +89,7 @@ public class PadesLtvService {
     private final ValidationTransport transport;
     private final TimestampTokenProvider timestampTokenProvider;
 
+    @Autowired
     public PadesLtvService(SsrfProtectionService ssrfProtectionService) {
         this(ssrfProtectionService, PadesLtvService::sendHttp, PadesLtvService::requestTimestamp);
     }
