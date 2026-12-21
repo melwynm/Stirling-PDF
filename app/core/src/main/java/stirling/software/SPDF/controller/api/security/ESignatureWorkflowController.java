@@ -53,6 +53,7 @@ import stirling.software.SPDF.model.esign.ESignatureWorkflow.WebhookDelivery;
 import stirling.software.SPDF.service.ESignatureTemplateService;
 import stirling.software.SPDF.service.ESignatureWorkflowService;
 import stirling.software.SPDF.service.ESignatureWorkflowService.ActorContext;
+import stirling.software.SPDF.service.SigningClientAddressResolver;
 import stirling.software.SPDF.service.SigningOtpService;
 import stirling.software.common.annotations.api.SecurityApi;
 
@@ -70,6 +71,7 @@ public class ESignatureWorkflowController {
     private final ESignatureWorkflowService workflowService;
     private final ESignatureTemplateService templateService;
     private final ObjectMapper objectMapper;
+    private final SigningClientAddressResolver clientAddressResolver;
 
     @PostMapping(value = "/e-sign/templates", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(
@@ -540,17 +542,9 @@ public class ESignatureWorkflowController {
         return new ActorContext(
                 actorName,
                 actorEmail,
-                clientIp(request),
+                clientAddressResolver.resolve(request),
                 request.getHeader("User-Agent"),
                 principalId);
-    }
-
-    private String clientIp(HttpServletRequest request) {
-        String forwardedFor = request.getHeader("X-Forwarded-For");
-        if (StringUtils.hasText(forwardedFor)) {
-            return forwardedFor.split(",", 2)[0].trim();
-        }
-        return request.getRemoteAddr();
     }
 
     private String baseUrl(HttpServletRequest request) {

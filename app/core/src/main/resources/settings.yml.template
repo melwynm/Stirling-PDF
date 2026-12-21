@@ -85,6 +85,7 @@ security:
       mode: none # Revocation checking mode: 'none' (disabled), 'ocsp' (OCSP only), 'crl' (CRL only), 'ocsp+crl' (OCSP with CRL fallback)
       hardFail: false # Fail validation if revocation status cannot be determined (true=strict, false=soft-fail)
   signing:
+    trustedProxies: ["127.0.0.0/8", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"] # Reverse proxies (IPs or CIDR ranges) allowed to report the signer's IP address through X-Forwarded-For. List only your proxy if untrusted clients share its network
     kms:
       enabled: false # Enable remote KMS-backed PAdES signing for the Certificate Sign tool. Only enable for trusted users/instances
       signerUrl: "" # HTTPS endpoint for a trusted KMS signing bridge. Receives a SHA-256 digest and returns a base64 signature
