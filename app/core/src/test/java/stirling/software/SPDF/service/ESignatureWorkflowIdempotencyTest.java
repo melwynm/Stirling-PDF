@@ -356,6 +356,39 @@ class ESignatureWorkflowIdempotencyTest {
     }
 
     @Test
+    void remindersKeepEarlierLinksUntilTokensAreRotated() throws Exception {
+        ESignatureWorkflowService service = service(new ESignaturePdfService());
+        ESignatureCreateRequest create = singleSignerRequest();
+        create.setRemindersEnabled(true);
+        ESignatureRequestView created = service.createRequest(pdfFile(), create, actor);
+        ESignatureActionResponse sent =
+                service.sendRequest(created.getId(), new ESignatureSendRequest(), actor);
+        String original = tokenFor(sent, "recipient-1");
+        String reminded =
+                tokenFor(
+                        service.sendReminders(
+                                created.getId(), new ESignatureReminderRequest(), actor),
+                        "recipient-1");
+
+        service.getTokenContext(original);
+        service.getTokenContext(reminded);
+
+        ESignatureSendRequest rotate = new ESignatureSendRequest();
+        rotate.setRotateTokens(true);
+        String rotated =
+                tokenFor(service.sendRequest(created.getId(), rotate, actor), "recipient-1");
+        service.getTokenContext(rotated);
+        for (String revoked : List.of(original, reminded)) {
+            assertEquals(
+                    HttpStatus.NOT_FOUND,
+                    assertThrows(
+                                    ResponseStatusException.class,
+                                    () -> service.getTokenContext(revoked))
+                            .getStatusCode());
+        }
+    }
+
+    @Test
     void failedWriteAfterStepUpConsumptionIsRecordedOnTheAuditTrail() throws Exception {
         List<SigningNotificationMessage> messages = new ArrayList<>();
         SigningNotificationProvider email =

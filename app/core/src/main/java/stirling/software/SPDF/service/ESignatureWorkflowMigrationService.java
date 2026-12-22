@@ -1,10 +1,6 @@
 package stirling.software.SPDF.service;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.HexFormat;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -29,9 +25,9 @@ public class ESignatureWorkflowMigrationService {
         }
         normalizeCollections(workflow);
         if (workflow.getModelVersion() < 1) {
-            migrateLegacyTokens(workflow);
             workflow.setModelVersion(1);
         }
+        migrateLegacyTokens(workflow);
         return workflow;
     }
 
@@ -54,20 +50,12 @@ public class ESignatureWorkflowMigrationService {
         for (SigningRecipient recipient : workflow.getRecipients()) {
             if (StringUtils.hasText(recipient.getSigningToken())
                     && !StringUtils.hasText(recipient.getSigningTokenHash())) {
-                recipient.setSigningTokenHash(sha256(recipient.getSigningToken()));
+                recipient.setSigningTokenHash(SigningTokenHasher.hash(recipient.getSigningToken()));
             }
+            // Earlier builds migrated tokens to a hex digest that signing links never matched.
+            recipient.setSigningTokenHash(
+                    SigningTokenHasher.fromLegacyHex(recipient.getSigningTokenHash()));
             recipient.setSigningToken(null);
-        }
-    }
-
-    private String sha256(String value) {
-        try {
-            return HexFormat.of()
-                    .formatHex(
-                            MessageDigest.getInstance("SHA-256")
-                                    .digest(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 is unavailable", e);
         }
     }
 }

@@ -7,6 +7,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -21,6 +22,7 @@ public class ESignatureWebhookService {
     private final SsrfProtectionService ssrfProtectionService;
     private final WebhookTransport transport;
 
+    @Autowired
     public ESignatureWebhookService(SsrfProtectionService ssrfProtectionService) {
         this(
                 ssrfProtectionService,

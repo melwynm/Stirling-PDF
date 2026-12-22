@@ -501,6 +501,20 @@ public class ApplicationProperties {
 
         @Data
         public static class Signing {
+            /**
+             * Reverse proxies, as IP addresses or CIDR ranges, whose X-Forwarded-For header may
+             * name the client address recorded as signing evidence.
+             */
+            private List<String> trustedProxies =
+                    new ArrayList<>(
+                            List.of(
+                                    "127.0.0.0/8",
+                                    "::1",
+                                    "10.0.0.0/8",
+                                    "172.16.0.0/12",
+                                    "192.168.0.0/16",
+                                    "fc00::/7"));
+
             private WorkflowSeal workflowSeal = new WorkflowSeal();
             private Kms kms = new Kms();
             private Pkcs11 pkcs11 = new Pkcs11();

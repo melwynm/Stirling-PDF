@@ -38,6 +38,7 @@ import stirling.software.SPDF.model.api.esign.ESignatureCancelRequest;
 import stirling.software.SPDF.model.api.esign.ESignatureCreateRequest;
 import stirling.software.SPDF.model.api.esign.ESignatureNotification;
 import stirling.software.SPDF.model.api.esign.ESignatureRecipientRequest;
+import stirling.software.SPDF.model.api.esign.ESignatureReminderRequest;
 import stirling.software.SPDF.model.api.esign.ESignatureRequestView;
 import stirling.software.SPDF.model.api.esign.ESignatureSendRequest;
 import stirling.software.SPDF.model.api.esign.ESignatureSignRequest;
@@ -267,6 +268,52 @@ class ESignatureWorkflowConcurrencyTest {
         assertEquals(AuditEventType.REQUEST_EXPIRED, types.getLast());
         assertEquals(0, count(types, AuditEventType.RECIPIENT_SIGNED));
         assertEquals(0, count(types, AuditEventType.DOCUMENT_UPDATED));
+    }
+
+    @Test
+    void reminderDuringSignatureKeepsTheSignatureAndTheOpenLinks() throws Exception {
+        PausingPdfService pdfService = new PausingPdfService();
+        ESignatureWorkflowService service = service(pdfService);
+        ESignatureCreateRequest create = parallelCreateRequest();
+        create.setRemindersEnabled(true);
+        ESignatureRequestView created = service.createRequest(pdfFile(), create, actor);
+        ESignatureActionResponse sent =
+                service.sendRequest(created.getId(), new ESignatureSendRequest(), actor);
+        String firstToken = tokenFor(sent, "first-recipient");
+        String secondToken = tokenFor(sent, "second-recipient");
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        ESignatureActionResponse reminded;
+        try {
+            Future<ESignatureActionResponse> signing =
+                    executor.submit(() -> service.sign(firstToken, signRequest("First"), actor));
+            assertTrue(pdfService.entered.await(5, TimeUnit.SECONDS), "signature started");
+            Future<ESignatureActionResponse> reminding =
+                    executor.submit(
+                            () ->
+                                    service.sendReminders(
+                                            created.getId(),
+                                            new ESignatureReminderRequest(),
+                                            actor));
+            // Give the reminder worker a chance to run while the signature is mid-flight.
+            Thread.sleep(300);
+            pdfService.release.countDown();
+            signing.get(10, TimeUnit.SECONDS);
+            reminded = reminding.get(10, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertEquals(1, reminded.getNotifications().size(), "only the open recipient is reminded");
+        ESignatureRequestView request = service.getRequest(created.getId());
+        assertEquals(Status.SIGNED, request.getRecipients().get(0).getStatus());
+        assertEquals(1, request.getDocumentRevision());
+
+        // The second signer still has the page from the first email open.
+        service.sign(secondToken, signRequest("Second"), actor);
+        assertEquals(WorkflowStatus.COMPLETED, service.getRequest(created.getId()).getStatus());
+        assertEquals(3, countPdfRevisions(service.getDocumentPath(created.getId(), actor)));
+        assertTrue(service.getEvidence(created.getId(), actor).isAuditIntegrityValid());
     }
 
     // ---- helpers -------------------------------------------------------------------------

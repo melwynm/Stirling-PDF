@@ -7,12 +7,17 @@ import {
   SIGNING_FIELD_DRAG_TYPE,
   useSigningFieldAuthoring,
 } from '@app/contexts/SigningFieldAuthoringContext';
-import type { SigningFieldType } from '@app/types/signing';
+import type { NormalizedSigningBounds, SigningFieldType } from '@app/types/signing';
 
 interface SigningFieldPageOverlayProps {
   pageIndex: number;
+  /** Page size before any rotation, as the viewer lays the page out. */
   pageWidth: number;
   pageHeight: number;
+  /** Clockwise quarter turns stored in the PDF page itself. */
+  pageRotation?: number;
+  /** Extra clockwise quarter turns the user applied in the viewer. */
+  viewRotation?: number;
 }
 
 interface DraggedSigningField {
@@ -51,10 +56,43 @@ const clamp = (value: number, minimum: number, maximum: number) => (
   Math.min(Math.max(value, minimum), maximum)
 );
 
+/** Turns normalized bounds clockwise together with the page they sit on. */
+const rotateBounds = ({ x, y, width, height }: NormalizedSigningBounds, quarterTurns: number): NormalizedSigningBounds => {
+  switch (((quarterTurns % 4) + 4) % 4) {
+    case 1:
+      return { x: 1 - y - height, y: x, width: height, height: width };
+    case 2:
+      return { x: 1 - x - width, y: 1 - y - height, width, height };
+    case 3:
+      return { x: y, y: 1 - x - width, width: height, height: width };
+    default:
+      return { x, y, width, height };
+  }
+};
+
+/**
+ * Undoes the rotation of the surrounding page element, so that the overlay's own axes match the
+ * screen. Pointer positions and drag distances are then correct on every page.
+ */
+const uprightTransform = (quarterTurns: number, width: number, height: number) => {
+  switch (quarterTurns) {
+    case 1:
+      return `matrix(0, -1, 1, 0, 0, ${height})`;
+    case 2:
+      return `matrix(-1, 0, 0, -1, ${width}, ${height})`;
+    case 3:
+      return `matrix(0, 1, -1, 0, ${width}, 0)`;
+    default:
+      return undefined;
+  }
+};
+
 export const SigningFieldPageOverlay = ({
   pageIndex,
   pageWidth,
   pageHeight,
+  pageRotation = 0,
+  viewRotation = 0,
 }: SigningFieldPageOverlayProps) => {
   const { t } = useTranslation();
   const {
@@ -68,6 +106,11 @@ export const SigningFieldPageOverlay = ({
     removeField,
   } = useSigningFieldAuthoring();
 
+  const totalRotation = (pageRotation + viewRotation) % 4;
+  const sideways = totalRotation % 2 === 1;
+  const shownWidth = sideways ? pageHeight : pageWidth;
+  const shownHeight = sideways ? pageWidth : pageHeight;
+
   const pageFields = fields.filter(field => field.pageIndex === pageIndex);
 
   const placeField = useCallback((
@@ -79,8 +122,15 @@ export const SigningFieldPageOverlay = ({
   ) => {
     const rect = target.getBoundingClientRect();
     const size = fieldSize(type);
-    const x = clamp((clientX - rect.left) / rect.width - size.width / 2, 0, 1 - size.width);
-    const y = clamp((clientY - rect.top) / rect.height - size.height / 2, 0, 1 - size.height);
+    // Size the field on the page as the PDF shows it, then store bounds without any rotation.
+    const centre = rotateBounds({
+      x: (clientX - rect.left) / rect.width,
+      y: (clientY - rect.top) / rect.height,
+      width: 0,
+      height: 0,
+    }, -viewRotation);
+    const x = clamp(centre.x - size.width / 2, 0, 1 - size.width);
+    const y = clamp(centre.y - size.height / 2, 0, 1 - size.height);
     const id = createFieldId();
     const fieldNumber = fields.length + 1;
     addField({
@@ -90,12 +140,12 @@ export const SigningFieldPageOverlay = ({
       label: t(`requestSignatures.fieldTypes.${type}`, type),
       type,
       pageIndex,
-      bounds: { x, y, ...size },
+      bounds: rotateBounds({ x, y, ...size }, -pageRotation),
       required: true,
       readOnly: false,
       options: [],
     });
-  }, [addField, fields.length, pageIndex, t]);
+  }, [addField, fields.length, pageIndex, pageRotation, t, viewRotation]);
 
   if (!active || pageWidth <= 0 || pageHeight <= 0) {
     return null;
@@ -104,7 +154,17 @@ export const SigningFieldPageOverlay = ({
   return (
     <div
       data-signing-field-page={pageIndex}
-      style={{ position: 'absolute', inset: 0, zIndex: 30, touchAction: 'none' }}
+      style={{
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        width: shownWidth,
+        height: shownHeight,
+        transform: uprightTransform(totalRotation, pageWidth, pageHeight),
+        transformOrigin: '0 0',
+        zIndex: 30,
+        touchAction: 'none',
+      }}
       onClick={event => {
         if (!placementType || !selectedRecipientId || event.target !== event.currentTarget) return;
         placeField(
@@ -138,6 +198,7 @@ export const SigningFieldPageOverlay = ({
       {pageFields.map(field => {
         const recipientIndex = Math.max(0, recipients.findIndex(recipient => recipient.id === field.recipientId));
         const recipient = recipients[recipientIndex];
+        const shown = rotateBounds(field.bounds, totalRotation);
         const colours = recipientColours[recipientIndex % recipientColours.length];
         return (
           <Rnd
@@ -146,30 +207,30 @@ export const SigningFieldPageOverlay = ({
             minWidth={28}
             minHeight={24}
             size={{
-              width: field.bounds.width * pageWidth,
-              height: field.bounds.height * pageHeight,
+              width: shown.width * shownWidth,
+              height: shown.height * shownHeight,
             }}
             position={{
-              x: field.bounds.x * pageWidth,
-              y: field.bounds.y * pageHeight,
+              x: shown.x * shownWidth,
+              y: shown.y * shownHeight,
             }}
             onDragStop={(_event, data) => updateField(field.id, {
-              bounds: {
-                ...field.bounds,
-                x: clamp(data.x / pageWidth, 0, 1 - field.bounds.width),
-                y: clamp(data.y / pageHeight, 0, 1 - field.bounds.height),
-              },
+              bounds: rotateBounds({
+                ...shown,
+                x: clamp(data.x / shownWidth, 0, 1 - shown.width),
+                y: clamp(data.y / shownHeight, 0, 1 - shown.height),
+              }, -totalRotation),
             })}
             onResizeStop={(_event, _direction, ref, _delta, position) => {
-              const width = clamp(ref.offsetWidth / pageWidth, 0.02, 1);
-              const height = clamp(ref.offsetHeight / pageHeight, 0.02, 1);
+              const width = clamp(ref.offsetWidth / shownWidth, 0.02, 1);
+              const height = clamp(ref.offsetHeight / shownHeight, 0.02, 1);
               updateField(field.id, {
-                bounds: {
-                  x: clamp(position.x / pageWidth, 0, 1 - width),
-                  y: clamp(position.y / pageHeight, 0, 1 - height),
+                bounds: rotateBounds({
+                  x: clamp(position.x / shownWidth, 0, 1 - width),
+                  y: clamp(position.y / shownHeight, 0, 1 - height),
                   width,
                   height,
-                },
+                }, -totalRotation),
               });
             }}
             style={{ zIndex: 31 }}

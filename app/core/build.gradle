@@ -44,6 +44,8 @@ dependencies {
     }
 
     implementation project(':common')
+    // Annotations only: builds without the proprietary module have no Spring Security at runtime
+    compileOnly "org.springframework.security:spring-security-core:$springSecuritySamlVersion"
     implementation 'org.springframework.boot:spring-boot-starter-jetty'
     implementation 'org.eclipse.jetty.http2:jetty-http2-server'
     implementation 'org.eclipse.jetty:jetty-alpn-java-server'
