@@ -143,20 +143,20 @@ Feature: Security API Validation
         And the response content type should be "application/json"
         And the response file should have size greater than 2
 
-    @remove-cert-sign @positive
-    Scenario: Remove cert signature from unsigned PDF
+    @remove-cert-sign @negative
+    Scenario: Extract signed revision from unsigned PDF is rejected
         Given I generate a PDF file as "fileInput"
         And the pdf contains 2 pages
         When I send the API request to the endpoint "/api/v1/security/remove-cert-sign"
-        Then the response status code should be 200
-        And the response content type should be "application/pdf"
-        And the response file should have size greater than 0
-        And the response file should have extension ".pdf"
+        Then the response status code should be 400
 
     @remove-cert-sign @positive
-    Scenario: Remove cert signature from multi-page unsigned PDF
+    Scenario: Clear unsigned signature fields from multi-page PDF
         Given I generate a PDF file as "fileInput"
         And the pdf contains 5 pages
+        And the request data includes
+            | parameter | value                 |
+            | mode      | CLEAR_UNSIGNED_FIELDS |
         When I send the API request to the endpoint "/api/v1/security/remove-cert-sign"
         Then the response status code should be 200
         And the response content type should be "application/pdf"
