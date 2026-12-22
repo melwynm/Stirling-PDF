@@ -193,10 +193,6 @@ public class ConvertImgPDFController {
                 if (webpFiles.size() == 1) {
                     Path webpFilePath = webpFiles.get(0);
                     byte[] webpBytes = Files.readAllBytes(webpFilePath);
-                    Files.deleteIfExists(tempFile);
-                    tempFile = null;
-                    FileUtils.deleteDirectory(tempOutputDir.toFile());
-                    tempOutputDir = null;
                     String docName = filename + "." + imageFormat;
                     MediaType mediaType = MediaType.parseMediaType(getMediaType(imageFormat));
                     return WebResponseUtils.bytesToWebResponse(webpBytes, docName, mediaType);
@@ -209,10 +205,6 @@ public class ConvertImgPDFController {
                             zos.closeEntry();
                         }
                     }
-                    Files.deleteIfExists(tempFile);
-                    tempFile = null;
-                    FileUtils.deleteDirectory(tempOutputDir.toFile());
-                    tempOutputDir = null;
                     String zipFilename = filename + "_convertedToImages.zip";
                     return WebResponseUtils.bytesToWebResponse(
                             zipBAOS.toByteArray(), zipFilename, MediaType.APPLICATION_OCTET_STREAM);
