@@ -365,6 +365,7 @@ public class EndpointConfiguration {
         addEndpointToGroup("Security", "redact");
         addEndpointToGroup("Security", "verify-pdf");
         addEndpointToGroup("Security", "sign");
+        addEndpointToGroup("Security", "add-signature");
 
         // Adding endpoints to "Other" group
         addEndpointToGroup("Other", "ocr-pdf");
@@ -373,6 +374,7 @@ public class EndpointConfiguration {
         addEndpointToGroup("Other", "flatten");
         addEndpointToGroup("Other", REMOVE_BLANKS);
         addEndpointToGroup("Other", "remove-annotations");
+        addEndpointToGroup("Other", "remove-image-pdf");
         addEndpointToGroup("Other", "get-info-on-pdf");
         addEndpointToGroup("Other", "add-attachments");
         addEndpointToGroup("Other", "replace-invert-pdf");

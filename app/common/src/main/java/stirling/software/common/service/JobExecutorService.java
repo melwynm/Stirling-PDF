@@ -16,6 +16,8 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -259,6 +261,7 @@ public class JobExecutorService {
                 // GlobalExceptionHandler (either directly or wrapped)
                 Throwable cause = e.getCause();
                 if (e instanceof IllegalArgumentException
+                        || e instanceof ResponseStatusException
                         || cause
                                 instanceof
                                 stirling.software.common.util.ExceptionUtils.BaseAppException
@@ -346,26 +349,8 @@ public class JobExecutorService {
                 Object body = response.getBody();
 
                 if (body instanceof byte[]) {
-                    // Extract filename from content-disposition header if available
-                    String filename = "result.pdf";
-                    String contentType = MediaType.APPLICATION_PDF_VALUE;
-
-                    if (response.getHeaders().getContentDisposition() != null) {
-                        String disposition =
-                                response.getHeaders().getContentDisposition().toString();
-                        if (disposition.contains("filename=")) {
-                            filename =
-                                    disposition.substring(
-                                            disposition.indexOf("filename=") + 9,
-                                            disposition.lastIndexOf('"'));
-                        }
-                    }
-
-                    MediaType mediaType = response.getHeaders().getContentType();
-
-                    if (mediaType != null) {
-                        contentType = mediaType.toString();
-                    }
+                    String filename = responseFilename(response);
+                    String contentType = responseContentType(response);
 
                     // Store byte array directly to disk
                     String fileId = fileStorage.storeBytes((byte[]) body, filename);
@@ -373,6 +358,12 @@ public class JobExecutorService {
                     log.debug("Stored ResponseEntity<byte[]> result with fileId: {}", fileId);
 
                     // Let the GC handle the memory naturally
+                } else if (body instanceof StreamingResponseBody streamingBody) {
+                    String filename = responseFilename(response);
+                    String fileId = fileStorage.storeResponseBody(streamingBody).fileId();
+                    taskManager.setFileResult(
+                            jobId, fileId, filename, responseContentType(response));
+                    log.debug("Stored streamed result with fileId: {}", fileId);
                 } else {
                     // Check if the response body contains a fileId
                     if (body != null && body.toString().contains("fileId")) {
@@ -488,6 +479,16 @@ public class JobExecutorService {
             log.error("Error processing job result: {}", e.getMessage(), e);
             taskManager.setError(jobId, "Error processing result: " + e.getMessage());
         }
+    }
+
+    private String responseFilename(ResponseEntity<?> response) {
+        String filename = response.getHeaders().getContentDisposition().getFilename();
+        return filename == null || filename.isBlank() ? "result.pdf" : filename;
+    }
+
+    private String responseContentType(ResponseEntity<?> response) {
+        MediaType mediaType = response.getHeaders().getContentType();
+        return mediaType == null ? MediaType.APPLICATION_PDF_VALUE : mediaType.toString();
     }
 
     /**

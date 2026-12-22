@@ -390,6 +390,11 @@ public class TaskManager {
             }
         }
 
+        // An empty ZIP file stays as the job's only result
+        if (extractedFiles.isEmpty()) {
+            return extractedFiles;
+        }
+
         // Clean up the original ZIP file after extraction
         try {
             fileStorage.deleteFile(zipFileId);
