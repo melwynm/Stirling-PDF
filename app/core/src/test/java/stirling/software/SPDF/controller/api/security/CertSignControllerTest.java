@@ -69,6 +69,7 @@ class CertSignControllerTest {
     private byte[] p12Bytes;
     private byte[] jksBytes;
     private byte[] pemKeyBytes;
+    private byte[] plainPemKeyBytes;
     private byte[] pemCertBytes;
     private byte[] keyBytes;
     private byte[] crtCertBytes;
@@ -90,6 +91,7 @@ class CertSignControllerTest {
         pfxBytes = signer.pkcs12Bytes();
         jksBytes = signer.jksBytes();
         pemKeyBytes = signer.encryptedPkcs8PemBytes();
+        plainPemKeyBytes = signer.plainPkcs8PemBytes();
         keyBytes = signer.encryptedPkcs8PemBytes();
         pemCertBytes = signer.certificatePemBytes();
         crtCertBytes = signer.certificatePemBytes();
@@ -354,6 +356,38 @@ class CertSignControllerTest {
 
         assertNotNull(response.getBody());
         assertTrue(response.getBody().length > 0);
+    }
+
+    @Test
+    void testSignPdfWithUnencryptedPkcs8PemKeyAndNoPassword() throws Exception {
+        SignPDFWithCertRequest request = new SignPDFWithCertRequest();
+        request.setFileInput(
+                new MockMultipartFile(
+                        "fileInput", "test.pdf", MediaType.APPLICATION_PDF_VALUE, pdfBytes));
+        request.setCertType("PEM");
+        request.setPrivateKeyFile(
+                new MockMultipartFile(
+                        "privateKeyFile",
+                        "test-key.pem",
+                        "application/x-pem-file",
+                        plainPemKeyBytes));
+        request.setCertFile(
+                new MockMultipartFile(
+                        "certFile", "test-cert.pem", "application/x-pem-file", pemCertBytes));
+        request.setShowSignature(false);
+        request.setPageNumber(1);
+        request.setShowLogo(false);
+
+        byte[] signed = certSignController.signPDFWithCert(request).getBody();
+
+        try (PDDocument signedDocument = Loader.loadPDF(signed)) {
+            PDSignature signature = signedDocument.getSignatureDictionaries().getFirst();
+            assertTrue(
+                    readSigner(signed, signature)
+                            .verify(
+                                    new JcaSimpleSignerInfoVerifierBuilder()
+                                            .build(kmsCertificate)));
+        }
     }
 
     @Test
