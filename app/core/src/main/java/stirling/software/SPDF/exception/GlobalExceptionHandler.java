@@ -24,6 +24,7 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -960,16 +961,33 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NoHandlerFoundException.class)
     public ResponseEntity<ProblemDetail> handleNotFound(
             NoHandlerFoundException ex, HttpServletRequest request) {
-        log.warn("Endpoint not found: {} {}", ex.getHttpMethod(), ex.getRequestURL());
+        return notFound(ex.getHttpMethod(), ex.getRequestURL(), request);
+    }
+
+    /**
+     * Handle 404 Not Found errors for URLs that fall through to the static resource handler, which
+     * is where a request for an unknown API endpoint ends up.
+     *
+     * @param ex the NoResourceFoundException
+     * @param request the HTTP servlet request
+     * @return ProblemDetail with HTTP 404 NOT_FOUND
+     */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ProblemDetail> handleNoResource(
+            NoResourceFoundException ex, HttpServletRequest request) {
+        return notFound(ex.getHttpMethod().name(), request.getRequestURI(), request);
+    }
+
+    private ResponseEntity<ProblemDetail> notFound(
+            String method, String url, HttpServletRequest request) {
+        log.warn("Endpoint not found: {} {}", method, url);
 
         String message =
                 getLocalizedMessage(
                         "error.notFound.detail",
-                        String.format(
-                                "No endpoint found for %s %s",
-                                ex.getHttpMethod(), ex.getRequestURL()),
-                        ex.getHttpMethod(),
-                        ex.getRequestURL());
+                        String.format("No endpoint found for %s %s", method, url),
+                        method,
+                        url);
 
         String title = getLocalizedMessage("error.notFound.title", ErrorTitles.NOT_FOUND_DEFAULT);
 
@@ -978,7 +996,7 @@ public class GlobalExceptionHandler {
         problemDetail.setType(URI.create(ErrorTypes.NOT_FOUND));
         problemDetail.setTitle(title);
         problemDetail.setProperty("title", title); // Ensure serialization
-        problemDetail.setProperty("method", ex.getHttpMethod());
+        problemDetail.setProperty("method", method);
         addStandardHints(
                 problemDetail,
                 "error.notFound.hints",

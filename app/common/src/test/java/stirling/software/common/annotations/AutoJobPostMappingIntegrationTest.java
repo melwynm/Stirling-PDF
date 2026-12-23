@@ -10,18 +10,30 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 
 import org.aspectj.lang.ProceedingJoinPoint;
+import org.aspectj.lang.reflect.MethodSignature;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -29,6 +41,7 @@ import stirling.software.common.aop.AutoJobAspect;
 import stirling.software.common.model.api.PDFFile;
 import stirling.software.common.service.FileStorage;
 import stirling.software.common.service.JobExecutorService;
+import stirling.software.common.service.StoredMultipartFile;
 
 @ExtendWith(MockitoExtension.class)
 class AutoJobPostMappingIntegrationTest {
@@ -172,5 +185,100 @@ class AutoJobPostMappingIntegrationTest {
         // Verify storage operations
         verify(fileStorage).storeFile(any(MultipartFile.class));
         verify(fileStorage).retrieveFile("stored-file-id");
+    }
+
+    @Test
+    void shouldKeepEveryUploadReadableForAsyncJobs(@TempDir Path tempDir) throws Throwable {
+        UploadRequest upload = new UploadRequest();
+        upload.fileInput = new MultipartFile[] {upload("a.pdf"), upload("b.pdf")};
+        upload.attachments = List.of(upload("c.txt"));
+        runWork(new Object[] {upload}, "true");
+        when(fileStorage.storeUpload(any(MultipartFile.class)))
+                .thenAnswer(invocation -> store(tempDir, invocation.getArgument(0)));
+        List<String> read = new ArrayList<>();
+        when(joinPoint.proceed(any()))
+                .thenAnswer(
+                        invocation -> {
+                            for (MultipartFile file : upload.fileInput) {
+                                read.add(file.getOriginalFilename());
+                                assertInstanceOf(StoredMultipartFile.class, file);
+                            }
+                            read.add(upload.attachments.get(0).getOriginalFilename());
+                            return ResponseEntity.ok("done");
+                        });
+
+        autoJobAspect.wrapWithJobExecution(joinPoint, autoJobPostMapping);
+
+        assertEquals(List.of("a.pdf", "b.pdf", "c.txt"), read);
+        for (String name : read) {
+            verify(fileStorage).deleteFile(name);
+        }
+    }
+
+    @Test
+    void shouldRejectRequestWithoutFile() {
+        when(joinPoint.getArgs()).thenReturn(new Object[] {new PDFFile()});
+
+        IllegalArgumentException error =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () -> autoJobAspect.wrapWithJobExecution(joinPoint, autoJobPostMapping));
+
+        assertEquals("Either fileInput or fileId must be provided", error.getMessage());
+    }
+
+    @Test
+    void shouldWriteJobTicketAsStreamWhenEndpointStreams() throws Throwable {
+        when(joinPoint.getArgs()).thenReturn(new Object[0]);
+        when(autoJobPostMapping.retryCount()).thenReturn(1);
+        MethodSignature signature = mock(MethodSignature.class);
+        when(signature.getMethod())
+                .thenReturn(StreamingEndpoint.class.getDeclaredMethod("streams"));
+        when(joinPoint.getSignature()).thenReturn(signature);
+        when(jobExecutorService.runJobGeneric(
+                        anyBoolean(), any(Supplier.class), anyLong(), anyBoolean(), anyInt()))
+                .thenAnswer(
+                        invocation ->
+                                ResponseEntity.internalServerError()
+                                        .body(Map.of("error", "Job failed: reason")));
+
+        ResponseEntity<?> response =
+                (ResponseEntity<?>)
+                        autoJobAspect.wrapWithJobExecution(joinPoint, autoJobPostMapping);
+
+        assertEquals(500, response.getStatusCode().value());
+        assertEquals(MediaType.APPLICATION_JSON, response.getHeaders().getContentType());
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        assertInstanceOf(StreamingResponseBody.class, response.getBody()).writeTo(output);
+        assertEquals("{\"error\":\"Job failed: reason\"}", output.toString());
+    }
+
+    private void runWork(Object[] args, String async) {
+        when(joinPoint.getArgs()).thenReturn(args);
+        when(request.getParameter("async")).thenReturn(async);
+        when(autoJobPostMapping.retryCount()).thenReturn(1);
+        when(jobExecutorService.runJobGeneric(
+                        anyBoolean(), any(Supplier.class), anyLong(), anyBoolean(), anyInt()))
+                .thenAnswer(invocation -> invocation.<Supplier<Object>>getArgument(1).get());
+    }
+
+    private static MultipartFile upload(String name) {
+        return new MockMultipartFile("fileInput", name, "application/pdf", name.getBytes());
+    }
+
+    private static StoredMultipartFile store(Path directory, MultipartFile file)
+            throws IOException {
+        String name = file.getOriginalFilename();
+        Path path = Files.write(directory.resolve(name), file.getBytes());
+        return new StoredMultipartFile(name, path, file.getName(), name, file.getContentType());
+    }
+
+    private static class UploadRequest {
+        private MultipartFile[] fileInput;
+        private List<MultipartFile> attachments;
+    }
+
+    private interface StreamingEndpoint {
+        ResponseEntity<StreamingResponseBody> streams();
     }
 }

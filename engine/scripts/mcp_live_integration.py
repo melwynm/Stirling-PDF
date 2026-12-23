@@ -49,6 +49,17 @@ def require_saved_output(result: dict[str, Any]) -> str:
     return str(path)
 
 
+def require_job_outputs(result: dict[str, Any]) -> str:
+    """Check a finished background job, whether it saved one file or several."""
+    job_result = result.get("result")
+    if not isinstance(job_result, dict):
+        raise RuntimeError(f"Job did not return a result: {result}")
+    saved_files = job_result.get("savedFiles")
+    if isinstance(saved_files, list) and saved_files:
+        return ", ".join(require_saved_output(item) for item in saved_files)
+    return require_saved_output(job_result)
+
+
 def live_cases(fixture: Path, output_dir: Path) -> list[LiveCase]:
     return [
         LiveCase(
@@ -115,6 +126,47 @@ def live_cases(fixture: Path, output_dir: Path) -> list[LiveCase]:
             {"pdf_path": str(fixture), "title": "MCP Live Contract", "output_path": str(output_dir / "metadata.pdf")},
         ),
         LiveCase(
+            "sign",
+            "stirling_sign_pdf",
+            {
+                "pdf_path": str(fixture),
+                "signature_type": "text",
+                "signer_name": "MCP Live Contract",
+                "confirmed": True,
+                "output_path": str(output_dir / "signed.pdf"),
+            },
+        ),
+        LiveCase(
+            "remove-images",
+            "stirling_execute_operation",
+            {
+                "operation_id": "removeImage",
+                "file_paths": [str(fixture)],
+                "output_path": str(output_dir / "images-removed.pdf"),
+            },
+        ),
+        LiveCase(
+            "merge-async",
+            "stirling_merge_pdfs",
+            {
+                "pdf_paths": [str(fixture), str(fixture)],
+                "async_job": True,
+                "wait_for_job": True,
+                "output_path": str(output_dir / "merged-async.pdf"),
+            },
+        ),
+        LiveCase(
+            "split-async",
+            "stirling_split_pdf",
+            {
+                "pdf_path": str(fixture),
+                "page_numbers": "1",
+                "async_job": True,
+                "wait_for_job": True,
+                "output_path": str(output_dir / "split-async.zip"),
+            },
+        ),
+        LiveCase(
             "remove-blank-pages",
             "stirling_remove_blank_pages",
             {"pdf_path": str(fixture), "output_path": str(output_dir / "remove-blanks.zip")},
@@ -154,7 +206,8 @@ def main() -> int:
             continue
         try:
             result = call(registry, case.tool_name, case.arguments)
-            saved_path = require_saved_output(result)
+            is_job = case.arguments.get("async_job") is True
+            saved_path = require_job_outputs(result) if is_job else require_saved_output(result)
             passed.append(case.name)
             print(f"PASS {case.name}: {saved_path}")
         except Exception as exc:

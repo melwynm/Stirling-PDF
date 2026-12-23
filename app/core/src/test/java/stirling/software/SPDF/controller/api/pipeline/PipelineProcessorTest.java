@@ -133,6 +133,39 @@ class PipelineProcessorTest {
     }
 
     @Test
+    void refusedOperationIsNamedWithItsReason() throws Exception {
+        PipelineOperation op = new PipelineOperation();
+        op.setOperation("/api/v1/misc/repair");
+        op.setParameters(Map.of());
+        PipelineConfig config = new PipelineConfig();
+        config.setOperations(List.of(op));
+        when(apiDocService.getExtensionTypes(anyBoolean(), anyString())).thenReturn(List.of("pdf"));
+        when(apiDocService.isValidOperation(anyString(), anyMap())).thenReturn(true);
+        doThrow(
+                        org.springframework.web.client.HttpClientErrorException.create(
+                                HttpStatus.FORBIDDEN,
+                                "Forbidden",
+                                new org.springframework.http.HttpHeaders(),
+                                "{\"message\":\"This endpoint is disabled\"}"
+                                        .getBytes(StandardCharsets.UTF_8),
+                                StandardCharsets.UTF_8))
+                .when(pipelineProcessor)
+                .sendWebRequest(anyString(), any());
+
+        var error =
+                assertThrows(
+                        org.springframework.web.server.ResponseStatusException.class,
+                        () ->
+                                pipelineProcessor.runPipelineAgainstFiles(
+                                        List.of(new MyFileByteArrayResource()), config));
+
+        assertEquals(HttpStatus.BAD_REQUEST, error.getStatusCode());
+        assertEquals(
+                "Pipeline operation /api/v1/misc/repair failed: This endpoint is disabled",
+                error.getReason());
+    }
+
+    @Test
     void sendWebRequestDoesNotForceContentType() throws Exception {
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
         body.add(

@@ -1,18 +1,28 @@
 package stirling.software.common.aop;
 
 import java.io.IOException;
+import java.lang.reflect.Modifier;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.*;
+import org.aspectj.lang.reflect.MethodSignature;
 import org.slf4j.MDC;
+import org.springframework.core.ResolvableType;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
+import org.springframework.util.ReflectionUtils;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -23,6 +33,9 @@ import stirling.software.common.annotations.AutoJobPostMapping;
 import stirling.software.common.model.api.PDFFile;
 import stirling.software.common.service.FileStorage;
 import stirling.software.common.service.JobExecutorService;
+import stirling.software.common.service.StoredMultipartFile;
+
+import tools.jackson.databind.json.JsonMapper;
 
 @Aspect
 @Component
@@ -32,6 +45,7 @@ import stirling.software.common.service.JobExecutorService;
 public class AutoJobAspect {
 
     private static final Duration RETRY_BASE_DELAY = Duration.ofMillis(100);
+    private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
 
     private final JobExecutorService jobExecutorService;
     private final HttpServletRequest request;
@@ -40,6 +54,22 @@ public class AutoJobAspect {
     @Around("@annotation(autoJobPostMapping)")
     public Object wrapWithJobExecution(
             ProceedingJoinPoint joinPoint, AutoJobPostMapping autoJobPostMapping) throws Exception {
+        List<StoredMultipartFile> storedUploads = new ArrayList<>();
+        try {
+            return matchDeclaredBody(
+                    joinPoint, executeJob(joinPoint, autoJobPostMapping, storedUploads));
+        } catch (Exception e) {
+            // The job was never started, or has already failed
+            deleteStoredUploads(storedUploads);
+            throw e;
+        }
+    }
+
+    private Object executeJob(
+            ProceedingJoinPoint joinPoint,
+            AutoJobPostMapping autoJobPostMapping,
+            List<StoredMultipartFile> storedUploads)
+            throws Exception {
         // This aspect will run before any audit aspects due to @Order(0)
         // Extract parameters from the request and annotation
         boolean async = Boolean.parseBoolean(request.getParameter("async"));
@@ -61,7 +91,7 @@ public class AutoJobAspect {
                 trackProgress);
 
         // Process arguments in-place to avoid type mismatch issues
-        Object[] args = processArgsInPlace(joinPoint.getArgs(), async);
+        Object[] args = processArgsInPlace(joinPoint.getArgs(), async, storedUploads);
 
         // Extract queueable and resourceWeight parameters and validate
         boolean queueable = autoJobPostMapping.queueable();
@@ -72,7 +102,8 @@ public class AutoJobAspect {
             // No retries needed, simple execution
             return jobExecutorService.runJobGeneric(
                     async,
-                    wrapWithMDC(
+                    wrapJob(
+                            storedUploads,
                             () -> {
                                 try {
                                     // Note: Progress tracking is handled in
@@ -108,8 +139,30 @@ public class AutoJobAspect {
                     retryCount,
                     trackProgress,
                     queueable,
-                    resourceWeight);
+                    resourceWeight,
+                    storedUploads);
         }
+    }
+
+    /**
+     * Spring MVC rejects any other body from a method declared to return a {@link
+     * StreamingResponseBody}. Job tickets and job errors are plain objects, so write them as JSON.
+     */
+    private Object matchDeclaredBody(ProceedingJoinPoint joinPoint, Object result) {
+        if (!(joinPoint.getSignature() instanceof MethodSignature signature)
+                || !(result instanceof ResponseEntity<?> response)
+                || response.getBody() == null
+                || response.getBody() instanceof StreamingResponseBody
+                || ResolvableType.forMethodReturnType(signature.getMethod()).getGeneric().resolve()
+                        != StreamingResponseBody.class) {
+            return result;
+        }
+        byte[] json = JSON_MAPPER.writeValueAsBytes(response.getBody());
+        StreamingResponseBody body = output -> output.write(json);
+        return ResponseEntity.status(response.getStatusCode())
+                .headers(response.getHeaders())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body);
     }
 
     private Object executeWithRetries(
@@ -120,7 +173,8 @@ public class AutoJobAspect {
             int maxRetries,
             boolean trackProgress,
             boolean queueable,
-            int resourceWeight)
+            int resourceWeight,
+            List<StoredMultipartFile> storedUploads)
             throws Exception {
 
         // Keep jobId reference for progress tracking in TaskManager
@@ -128,7 +182,8 @@ public class AutoJobAspect {
 
         return jobExecutorService.runJobGeneric(
                 async,
-                wrapWithMDC(
+                wrapJob(
+                        storedUploads,
                         () -> {
                             // Use iterative approach instead of recursion to avoid stack overflow
                             Throwable lastException = null;
@@ -241,9 +296,11 @@ public class AutoJobAspect {
      *
      * @param originalArgs The original arguments
      * @param async Whether this is an async operation
+     * @param storedUploads Collects the copies to delete once the job has finished
      * @return The original array with processed arguments
      */
-    private Object[] processArgsInPlace(Object[] originalArgs, boolean async) {
+    private Object[] processArgsInPlace(
+            Object[] originalArgs, boolean async, List<StoredMultipartFile> storedUploads) {
         if (originalArgs == null || originalArgs.length == 0) {
             return originalArgs;
         }
@@ -253,6 +310,11 @@ public class AutoJobAspect {
             Object arg = originalArgs[i];
 
             if (arg instanceof PDFFile pdfFile) {
+                if (pdfFile.getFileInput() == null
+                        && (pdfFile.getFileId() == null || pdfFile.getFileId().isBlank())) {
+                    throw new IllegalArgumentException(
+                            "Either fileInput or fileId must be provided");
+                }
                 // Case 1: fileId is provided but no fileInput
                 if (pdfFile.getFileInput() == null && pdfFile.getFileId() != null) {
                     try {
@@ -285,9 +347,85 @@ public class AutoJobAspect {
                     }
                 }
             }
+            if (async) {
+                originalArgs[i] = storeUploads(arg, storedUploads);
+            }
         }
 
         return originalArgs;
+    }
+
+    /**
+     * Replaces the uploads in a controller argument with stored copies, because the server deletes
+     * the originals as soon as the request returns its job ID.
+     */
+    private Object storeUploads(Object arg, List<StoredMultipartFile> storedUploads) {
+        if (arg == null || isUploadValue(arg)) {
+            return storeUploadValue(arg, storedUploads);
+        }
+        if (!arg.getClass().getName().startsWith("stirling.software.")) {
+            return arg;
+        }
+        ReflectionUtils.doWithFields(
+                arg.getClass(),
+                field -> {
+                    ReflectionUtils.makeAccessible(field);
+                    Object value = field.get(arg);
+                    Object stored = storeUploadValue(value, storedUploads);
+                    if (stored != value) {
+                        field.set(arg, stored);
+                    }
+                },
+                // The aspect has already stored PDFFile.fileInput, under an ID clients can reuse
+                field ->
+                        field.getDeclaringClass() != PDFFile.class
+                                && !Modifier.isStatic(field.getModifiers())
+                                && !Modifier.isFinal(field.getModifiers()));
+        return arg;
+    }
+
+    private boolean isUploadValue(Object value) {
+        return value instanceof MultipartFile
+                || value instanceof MultipartFile[]
+                || (value instanceof List<?> list
+                        && !list.isEmpty()
+                        && list.stream().allMatch(MultipartFile.class::isInstance));
+    }
+
+    private Object storeUploadValue(Object value, List<StoredMultipartFile> storedUploads) {
+        if (value == null || !isUploadValue(value)) {
+            return value;
+        }
+        if (value instanceof MultipartFile file) {
+            return storeUpload(file, storedUploads);
+        }
+        if (value instanceof MultipartFile[] files) {
+            return Arrays.stream(files)
+                    .map(file -> storeUpload(file, storedUploads))
+                    .toArray(MultipartFile[]::new);
+        }
+        List<MultipartFile> copies = new ArrayList<>();
+        for (Object file : (List<?>) value) {
+            copies.add(storeUpload((MultipartFile) file, storedUploads));
+        }
+        return copies;
+    }
+
+    private MultipartFile storeUpload(MultipartFile file, List<StoredMultipartFile> storedUploads) {
+        if (file == null) {
+            return null;
+        }
+        try {
+            StoredMultipartFile stored = fileStorage.storeUpload(file);
+            storedUploads.add(stored);
+            return stored;
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to create persistent copy of uploaded file", e);
+        }
+    }
+
+    private void deleteStoredUploads(List<StoredMultipartFile> storedUploads) {
+        storedUploads.forEach(upload -> fileStorage.deleteFile(upload.fileId()));
     }
 
     private String getJobIdFromContext() {
@@ -297,6 +435,18 @@ public class AutoJobAspect {
             log.debug("Could not retrieve job ID from context: {}", e.getMessage());
             return null;
         }
+    }
+
+    /** Runs the job in the caller's logging context, then deletes its stored uploads. */
+    private <T> Supplier<T> wrapJob(List<StoredMultipartFile> storedUploads, Supplier<T> supplier) {
+        return wrapWithMDC(
+                () -> {
+                    try {
+                        return supplier.get();
+                    } finally {
+                        deleteStoredUploads(storedUploads);
+                    }
+                });
     }
 
     /**

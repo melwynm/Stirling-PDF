@@ -61,6 +61,9 @@ public class ESignaturePdfService {
 
     private static final Pattern IMAGE_DATA_URL =
             Pattern.compile("^data:image/(png|jpe?g);base64,(.+)$", Pattern.DOTALL);
+    private static final float CAPTION_HEIGHT = 10;
+    private static final float TEXT_PADDING = 3;
+    private static final float MIN_NAME_FONT_SIZE = 4;
     private static final int MAX_SIGNATURE_IMAGE_BYTES = 5 * 1024 * 1024;
     private static final DateTimeFormatter SIGNING_DATE_FORMAT =
             DateTimeFormatter.ISO_LOCAL_DATE.withZone(ZoneOffset.UTC);
@@ -166,6 +169,95 @@ public class ESignaturePdfService {
         field.setCompletedAt(signedAt);
     }
 
+    /**
+     * Draws a visible signature that is not tied to a signing workflow.
+     *
+     * @param document the document to draw on
+     * @param pageIndex the zero-based page index
+     * @param box the signature box in points from the bottom left of the page's crop box, ignoring
+     *     the page's rotation
+     * @param signature the signature image, or the signer's name when there is no image
+     * @param caption small text shown under the signature, or blank for none
+     */
+    public void drawVisibleSignature(
+            PDDocument document,
+            int pageIndex,
+            PDRectangle box,
+            VisibleSignature signature,
+            String caption)
+            throws IOException {
+        if (pageIndex < 0 || pageIndex >= document.getNumberOfPages()) {
+            throw badRequest("Signature page does not exist: " + pageIndex);
+        }
+        PDPage page = document.getPage(pageIndex);
+        PDRectangle cropBox = page.getCropBox();
+        if (box.getLowerLeftX() < 0
+                || box.getLowerLeftY() < 0
+                || box.getWidth() <= 0
+                || box.getHeight() <= 0
+                || box.getUpperRightX() > cropBox.getWidth()
+                || box.getUpperRightY() > cropBox.getHeight()) {
+            throw badRequest("Signature box must lie within the page");
+        }
+        float x = cropBox.getLowerLeftX() + box.getLowerLeftX();
+        float y = cropBox.getLowerLeftY() + box.getLowerLeftY();
+        boolean sideways = page.getRotation() % 180 != 0;
+        float shownWidth = sideways ? box.getHeight() : box.getWidth();
+        float shownHeight = sideways ? box.getWidth() : box.getHeight();
+        float captionHeight =
+                StringUtils.hasText(caption) ? Math.min(CAPTION_HEIGHT, shownHeight / 3) : 0;
+
+        try (InputStream fontStream =
+                        ESignaturePdfService.class.getResourceAsStream(
+                                "/static/fonts/NotoSans-Regular.ttf");
+                PDPageContentStream content =
+                        new PDPageContentStream(document, page, AppendMode.APPEND, true, true)) {
+            if (fontStream == null) {
+                throw new IOException("Signing font is unavailable");
+            }
+            PDFont font = PDType0Font.load(document, fontStream, true);
+            content.transform(
+                    uprightInBox(page.getRotation(), x, y, box.getWidth(), box.getHeight()));
+            float signatureHeight = shownHeight - captionHeight;
+            if (StringUtils.hasText(signature.imageDataUrl())) {
+                drawSignatureImage(
+                        document,
+                        content,
+                        signature.imageDataUrl(),
+                        0,
+                        captionHeight,
+                        shownWidth,
+                        signatureHeight);
+            } else {
+                String name = signature.signerName();
+                drawText(
+                        content,
+                        font,
+                        name,
+                        0,
+                        captionHeight,
+                        shownWidth,
+                        signatureHeight,
+                        nameFontSize(font, name, shownWidth, signatureHeight));
+            }
+            if (captionHeight > 0) {
+                drawText(content, font, caption, 0, 0, shownWidth, captionHeight);
+            }
+        }
+    }
+
+    /** Shrinks the text so that the whole name shows, because a cut-off name is no signature. */
+    private float nameFontSize(PDFont font, String name, float width, float height)
+            throws IOException {
+        float fullWidth = font.getStringWidth(normalizeText(name)) / 1000;
+        float fontSize =
+                Math.min(defaultFontSize(height), (width - 2 * TEXT_PADDING - 0.01f) / fullWidth);
+        if (fontSize < MIN_NAME_FONT_SIZE) {
+            throw badRequest("Signature box is too narrow for the signer's name");
+        }
+        return fontSize;
+    }
+
     /** Places the origin at the corner of the box that is shown bottom left on a rotated page. */
     private Matrix uprightInBox(int rotation, float x, float y, float width, float height) {
         return switch (rotation) {
@@ -255,25 +347,45 @@ public class ESignaturePdfService {
             float width,
             float height)
             throws IOException {
+        drawText(content, font, value, x, y, width, height, defaultFontSize(height));
+    }
+
+    private float defaultFontSize(float height) {
+        return Math.max(6, Math.min(18, height * 0.55f));
+    }
+
+    private void drawText(
+            PDPageContentStream content,
+            PDFont font,
+            String value,
+            float x,
+            float y,
+            float width,
+            float height,
+            float fontSize)
+            throws IOException {
         if (!StringUtils.hasText(value)) {
             return;
         }
-        float fontSize = Math.max(6, Math.min(18, height * 0.55f));
-        String fitted = fitText(font, value, fontSize, Math.max(1, width - 6));
+        String fitted = fitText(font, value, fontSize, Math.max(1, width - 2 * TEXT_PADDING));
         content.saveGraphicsState();
         content.addRect(x, y, width, height);
         content.clip();
         content.beginText();
         content.setFont(font, fontSize);
-        content.newLineAtOffset(x + 3, y + Math.max(2, (height - fontSize) / 2));
+        content.newLineAtOffset(x + TEXT_PADDING, y + Math.max(2, (height - fontSize) / 2));
         content.showText(fitted);
         content.endText();
         content.restoreGraphicsState();
     }
 
+    private String normalizeText(String value) {
+        return value.replaceAll("[\\r\\n\\t]+", " ").trim();
+    }
+
     private String fitText(PDFont font, String value, float fontSize, float availableWidth)
             throws IOException {
-        String normalized = value.replaceAll("[\\r\\n\\t]+", " ").trim();
+        String normalized = normalizeText(value);
         if (font.getStringWidth(normalized) / 1000 * fontSize <= availableWidth) {
             return normalized;
         }
@@ -325,6 +437,9 @@ public class ESignaturePdfService {
     private ResponseStatusException badRequest(String message) {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
     }
+
+    /** Either a PNG or JPEG data URL, or the name to write. */
+    public record VisibleSignature(String imageDataUrl, String signerName) {}
 
     public record AppliedRevision(int fieldCount, String beforeSha256, String afterSha256) {}
 }

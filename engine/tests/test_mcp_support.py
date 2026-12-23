@@ -1098,3 +1098,56 @@ def test_multipart_upload_can_spool_for_compatibility(monkeypatch: MonkeyPatch):
     assert boundary == "test-boundary"
     assert body_size == len(fake_body_path.body)
     assert fake_body_path.closed is True
+
+
+def _http_error(payload: dict[str, object]) -> urllib.error.HTTPError:
+    body = BytesIO(json.dumps(payload).encode("utf-8"))
+    return urllib.error.HTTPError("http://localhost", 400, "Bad Request", Message(), body)
+
+
+def test_backend_error_uses_problem_detail():
+    executor = MultipartEndpointExecutor()
+
+    error = executor._backend_http_error(
+        _http_error({"title": "Invalid Argument", "detail": "Angle must be a multiple of 90"}),
+        "/api/v1/general/rotate-pdf",
+        "mcp-1",
+    )
+
+    assert "Angle must be a multiple of 90. Suggested fix" in str(error)
+    assert "Invalid Argument" not in str(error)
+
+
+def test_job_result_downloads_every_file(monkeypatch, tmp_path):
+    monkeypatch.setenv("STIRLING_JAVA_BACKEND_URL", "http://localhost:8080")
+    listing = {
+        "jobId": "job-1",
+        "hasMultipleFiles": True,
+        "files": [
+            {"fileId": "a", "fileName": "page.pdf"},
+            {"fileId": "b", "fileName": "../page.pdf"},
+        ],
+    }
+    responses = {
+        "/api/v1/general/job/job-1/result": ("application/json", json.dumps(listing).encode("utf-8")),
+        "/api/v1/general/files/a": ("application/pdf", b"first"),
+        "/api/v1/general/files/b": ("application/pdf", b"second"),
+    }
+
+    class FakeResponse(BytesIO):
+        def __init__(self, content_type: str, body: bytes) -> None:
+            super().__init__(body)
+            self.headers = {"Content-Type": content_type}
+
+    def fake_urlopen(request, timeout):
+        return FakeResponse(*responses[request.full_url.removeprefix("http://localhost:8080")])
+
+    monkeypatch.setattr("mcp_support.urllib.request.urlopen", fake_urlopen)
+    executor = MultipartEndpointExecutor(output_dir=tmp_path)
+
+    result = executor.get_job_result("job-1", "split.zip")
+
+    saved = [Path(item["savedPath"]) for item in result["savedFiles"]]  # type: ignore[index, union-attr]
+    folder = tmp_path.resolve() / "mcp" / "split"
+    assert saved == [folder / "page.pdf", folder / "2-page.pdf"]
+    assert [path.read_bytes() for path in saved] == [b"first", b"second"]

@@ -3,6 +3,7 @@ package stirling.software.common.service;
 import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
@@ -10,6 +11,7 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -22,6 +24,48 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 @Slf4j
 public class FileStorage {
+
+    /**
+     * Copy an upload to storage so a background job can still read it once the request has ended.
+     *
+     * @param file the upload to copy
+     * @return the stored copy, which keeps the upload's names and content type
+     * @throws IOException if the upload cannot be stored
+     */
+    public StoredMultipartFile storeUpload(MultipartFile file) throws IOException {
+        String fileId = generateFileId();
+        Path filePath = getFilePath(fileId);
+        Files.createDirectories(filePath.getParent());
+        try (InputStream input = file.getInputStream()) {
+            Files.copy(input, filePath);
+        }
+        return new StoredMultipartFile(
+                fileId,
+                filePath,
+                file.getName(),
+                file.getOriginalFilename(),
+                file.getContentType());
+    }
+
+    /**
+     * Run a streaming response body and keep what it writes.
+     *
+     * @param body the response body to store
+     * @return the ID and size of the stored file
+     * @throws IOException if the body fails or cannot be stored
+     */
+    public StoredFile storeResponseBody(StreamingResponseBody body) throws IOException {
+        String fileId = generateFileId();
+        Path filePath = getFilePath(fileId);
+        Files.createDirectories(filePath.getParent());
+        try (OutputStream output = Files.newOutputStream(filePath)) {
+            body.writeTo(output);
+        } catch (IOException | RuntimeException e) {
+            Files.deleteIfExists(filePath);
+            throw e;
+        }
+        return new StoredFile(fileId, Files.size(filePath));
+    }
 
     /** Holds the result of a stream-to-disk store operation: the file ID and the bytes written. */
     public record StoredFile(String fileId, long size) {}
