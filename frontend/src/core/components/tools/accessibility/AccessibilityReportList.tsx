@@ -39,8 +39,10 @@ const StatusBadge = ({ status }: { status: AccessibilityCheckStatus }) => {
     PASS: { color: 'green', label: t('checkAccessibility.status.pass', 'Passed') },
     NOT_APPLICABLE: { color: 'gray', label: t('checkAccessibility.status.notApplicable', 'Not needed') },
   };
+  // The theme's light grey badge has almost no contrast in dark mode
+  const variant = status === 'NOT_APPLICABLE' ? 'default' : 'light';
   return (
-    <Badge size="sm" variant="light" color={badges[status].color} style={{ flexShrink: 0 }}>
+    <Badge size="sm" variant={variant} color={badges[status].color} style={{ flexShrink: 0 }}>
       {badges[status].label}
     </Badge>
   );
@@ -75,18 +77,18 @@ const PdfUaSummary = ({ pdfUa }: { pdfUa: AccessibilityReport['pdfUa'] }) => {
       return <Text size="xs">{t('checkAccessibility.pdfUa.compliant', 'Passes the automatic PDF/UA-1 checks.')}</Text>;
     case 'NOT_COMPLIANT':
       return (
-        <Stack gap={4}>
-          <Text size="xs">
+        <details>
+          <Text component="summary" size="xs" style={{ cursor: 'pointer' }}>
             {t('checkAccessibility.pdfUa.failedRules', 'PDF/UA-1 rules that fail: {{number}}', {
               number: pdfUa.failedRules.length,
             })}
           </Text>
           {pdfUa.failedRules.map((rule) => (
-            <Text key={`${rule.clause}-${rule.testNumber}`} size="xs" c="dimmed">
+            <Text key={`${rule.clause}-${rule.testNumber}`} size="xs" c="dimmed" mt={4}>
               {`${rule.clause}-${rule.testNumber}: ${rule.description}`}
             </Text>
           ))}
-        </Stack>
+        </details>
       );
     default:
       return <Text size="xs">{t('checkAccessibility.pdfUa.unavailable', 'The PDF/UA-1 check could not run on this file.')}</Text>;

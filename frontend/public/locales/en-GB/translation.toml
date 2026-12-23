@@ -2478,9 +2478,9 @@ titleShown = "Title shown in viewers"
 fixFailed = "An error occurred while fixing the PDF."
 
 [checkAccessibility.fix]
-info = "Sets the title and language, makes viewers show the title, and makes the Tab key follow the page structure. Tags and image descriptions have to be added in the program the document was made with."
-keepCurrent = "Leave blank to keep the current one"
-language = "Language code, such as en-GB or fr-FR"
+info = "Sets the title and language, makes viewers show the title, and makes the Tab key follow the page structure. Tags and image descriptions have to be added in the program the document was made with. Leave a field blank to keep what the document has."
+language = "Document language"
+languageExample = "Such as en-GB or fr-FR"
 languageInvalid = "Enter a language code such as en, en-GB or fr-FR"
 title = "Document title"
 

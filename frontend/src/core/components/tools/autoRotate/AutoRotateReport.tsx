@@ -41,7 +41,7 @@ const methodBadge = (t: TFunction, method: AutoRotatePageResult["method"]) => {
       );
     default:
       return (
-        <Badge size="sm" variant="light" color="gray">
+        <Badge size="sm" variant="default">
           {t("autoRotate.report.method.none", "Skipped")}
         </Badge>
       );

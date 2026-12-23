@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import apiClient from '@app/services/apiClient';
+import { extractProblemDetail } from '@app/services/errorUtils';
 import { extractErrorMessage } from '@app/utils/toolErrorHandler';
 import type { StirlingFile } from '@app/types/fileContext';
 import type { AccessibilityFileReport, AccessibilityReport } from '@app/types/accessibility';
@@ -38,10 +39,12 @@ export const useAccessibilityCheck = (selectedFiles: StirlingFile[]): Accessibil
         formData.append('fileInput', file);
         const { data } = await apiClient.post<AccessibilityReport>('/api/v1/misc/check-accessibility', formData, {
           signal: run.signal,
+          suppressErrorToast: true, // Shown in the report instead
         });
         result = { fileId: file.fileId, fileName: file.name, report: data, error: null };
-      } catch (error) {
-        result = { fileId: file.fileId, fileName: file.name, report: null, error: extractErrorMessage(error) };
+      } catch (error: any) {
+        const message = extractProblemDetail(error?.response?.data) ?? extractErrorMessage(error);
+        result = { fileId: file.fileId, fileName: file.name, report: null, error: message };
       }
       if (run.signal.aborted) return;
       setReports((previous) => [...previous, result]);
