@@ -27,7 +27,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-import stirling.software.SPDF.config.swagger.MultiFileResponse;
+import stirling.software.SPDF.config.swagger.FileResponse;
 import stirling.software.SPDF.model.api.misc.ExtractImageScansRequest;
 import stirling.software.common.annotations.AutoJobPostMapping;
 import stirling.software.common.annotations.api.MiscApi;
@@ -53,7 +53,9 @@ public class ExtractImageScansController {
     @AutoJobPostMapping(
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
             value = "/extract-image-scans")
-    @MultiFileResponse
+    @FileResponse(
+            value = {"image/png", "application/octet-stream"},
+            description = "PNG image of the photo found, or a ZIP archive when several are found")
     @Operation(
             summary = "Extract image scans from an input file",
             description =

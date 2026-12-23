@@ -34,6 +34,7 @@ import io.swagger.v3.oas.annotations.Operation;
 
 import lombok.RequiredArgsConstructor;
 
+import stirling.software.SPDF.config.swagger.FileResponse;
 import stirling.software.SPDF.model.api.converters.PdfToVideoRequest;
 import stirling.software.common.annotations.AutoJobPostMapping;
 import stirling.software.common.annotations.api.ConvertApi;
@@ -65,6 +66,9 @@ public class ConvertPdfToVideoController {
     private final TempFileManager tempFileManager;
 
     @AutoJobPostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, value = "/pdf/video")
+    @FileResponse(
+            value = {"video/mp4", "video/webm"},
+            description = "The video in the chosen format")
     @Operation(
             summary = "Convert PDF to Video Slideshow",
             description =

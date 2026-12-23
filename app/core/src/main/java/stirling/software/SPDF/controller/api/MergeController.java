@@ -31,6 +31,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.multipart.MultipartFile;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -285,7 +286,11 @@ public class MergeController {
                             + " provided. Input:PDF Output:PDF Type:MISO")
     public ResponseEntity<byte[]> mergePdfs(
             @ModelAttribute MergePdfsRequest request,
-            @RequestParam(value = "fileOrder", required = false) String fileOrder)
+            @Parameter(
+                            description =
+                                    "Original file names in the wanted order, one per line. Overrides sortType")
+                    @RequestParam(value = "fileOrder", required = false)
+                    String fileOrder)
             throws IOException {
         List<File> filesToDelete = new ArrayList<>(); // List of temporary files to delete
         TempFile outputTempFile = null;

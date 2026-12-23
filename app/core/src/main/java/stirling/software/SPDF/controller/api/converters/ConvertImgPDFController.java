@@ -32,7 +32,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import stirling.software.SPDF.config.EndpointConfiguration;
-import stirling.software.SPDF.config.swagger.MultiFileResponse;
+import stirling.software.SPDF.config.swagger.FileResponse;
 import stirling.software.SPDF.config.swagger.StandardPdfResponse;
 import stirling.software.SPDF.model.api.converters.ConvertCbrToPdfRequest;
 import stirling.software.SPDF.model.api.converters.ConvertCbzToPdfRequest;
@@ -79,7 +79,16 @@ public class ConvertImgPDFController {
             value = "/pdf/img",
             queueable = true,
             resourceWeight = 80)
-    @MultiFileResponse
+    @FileResponse(
+            value = {
+                "image/png",
+                "image/jpeg",
+                "image/gif",
+                "image/webp",
+                "application/octet-stream"
+            },
+            description =
+                    "The image in the chosen format, or a ZIP archive with one image per page")
     @Operation(
             summary = "Convert PDF to image(s)",
             description =
@@ -337,6 +346,7 @@ public class ConvertImgPDFController {
     }
 
     @AutoJobPostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, value = "/cbz/pdf")
+    @StandardPdfResponse
     @Operation(
             summary = "Convert CBZ comic book archive to PDF",
             description =
@@ -363,6 +373,7 @@ public class ConvertImgPDFController {
     }
 
     @AutoJobPostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, value = "/pdf/cbz")
+    @FileResponse(description = "CBZ comic book archive")
     @Operation(
             summary = "Convert PDF to CBZ comic book archive",
             description =
@@ -386,6 +397,7 @@ public class ConvertImgPDFController {
     }
 
     @AutoJobPostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, value = "/cbr/pdf")
+    @StandardPdfResponse
     @Operation(
             summary = "Convert CBR comic book archive to PDF",
             description =
@@ -412,6 +424,7 @@ public class ConvertImgPDFController {
     }
 
     @AutoJobPostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, value = "/pdf/cbr")
+    @FileResponse(description = "CBR comic book archive")
     @Operation(
             summary = "Convert PDF to CBR comic book archive",
             description =

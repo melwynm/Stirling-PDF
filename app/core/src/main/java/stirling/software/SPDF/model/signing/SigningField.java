@@ -10,6 +10,8 @@ import java.util.Map;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -17,20 +19,51 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 public class SigningField {
 
+    @Schema(description = "ID of the field, used in fieldValues. Generated when empty")
     private String id;
+
+    @Schema(
+            description =
+                    "ID of the recipient who fills in the field. May be empty when only one recipient has to act")
     private String recipientId;
+
+    @Schema(description = "Name of the field")
     private String name;
+
+    @Schema(description = "Label shown to the recipient")
     private String label;
+
+    @Schema(description = "Kind of field")
     private Type type = Type.SIGNATURE;
+
+    @Schema(description = "The page, starting at 0")
     private int pageIndex;
+
+    @Schema(description = "Position on the page")
     private NormalizedBounds bounds = new NormalizedBounds();
+
+    @Schema(description = "Whether the recipient must fill it in")
     private boolean required = true;
+
+    @Schema(description = "Whether the recipient can only read it")
     private boolean readOnly;
+
+    @Schema(description = "Hint shown while the field is empty")
     private String placeholder;
+
+    @Schema(description = "Value the field starts with")
     private String defaultValue;
+
+    @Schema(description = "Current value")
     private String value;
+
+    @Schema(description = "When the recipient filled it in; set by the server")
     private Instant completedAt;
+
+    @Schema(description = "Choices for radio and dropdown fields")
     private List<String> options = new ArrayList<>();
+
+    @Schema(description = "Your own key and value pairs, stored with the field")
     private Map<String, String> metadata = new LinkedHashMap<>();
 
     public SigningField(SigningField source) {

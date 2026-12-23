@@ -22,6 +22,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+import stirling.software.SPDF.config.swagger.FileResponse;
 import stirling.software.SPDF.model.api.PDFWithPageNums;
 import stirling.software.common.annotations.AutoJobPostMapping;
 import stirling.software.common.annotations.api.ConvertApi;
@@ -42,6 +43,10 @@ public class ConvertPDFToExcelController {
     private final CustomPDFDocumentFactory pdfDocumentFactory;
 
     @AutoJobPostMapping(value = "/pdf/xlsx", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @FileResponse(
+            value = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            description = "Excel file with the tables found in the PDF",
+            noContent = "No tables were found on the chosen pages")
     @Operation(
             summary = "Convert a PDF to an Excel spreadsheet (XLSX)",
             description =
