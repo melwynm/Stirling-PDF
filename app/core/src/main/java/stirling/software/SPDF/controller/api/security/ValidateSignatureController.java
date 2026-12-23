@@ -118,7 +118,10 @@ public class ValidateSignatureController {
                     byte[] signatureBytes = sig.getContents(new ByteArrayInputStream(pdfBytes));
 
                     CMSProcessable content = new CMSProcessableByteArray(signedContent);
-                    CMSSignedData signedData = new CMSSignedData(content, signatureBytes);
+                    // A PDF pads the signature with zeros. The stream constructor ignores them, the
+                    // byte array constructor rejects them.
+                    CMSSignedData signedData =
+                            new CMSSignedData(content, new ByteArrayInputStream(signatureBytes));
 
                     Store<X509CertificateHolder> certStore = signedData.getCertificates();
                     SignerInformationStore signerStore = signedData.getSignerInfos();

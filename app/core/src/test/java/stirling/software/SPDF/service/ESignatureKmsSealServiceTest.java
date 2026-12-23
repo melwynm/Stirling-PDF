@@ -127,7 +127,7 @@ class ESignatureKmsSealServiceTest {
                 var cms =
                         new CMSSignedData(
                                 new CMSProcessableByteArray(signature.getSignedContent(bytes)),
-                                signature.getContents(bytes));
+                                new java.io.ByteArrayInputStream(signature.getContents(bytes)));
                 assertTrue(
                         cms.getSignerInfos()
                                 .getSigners()
