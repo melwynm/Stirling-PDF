@@ -146,7 +146,10 @@ public class ValidateSignatureController {
                         }
                     } else {
                         CMSProcessable content = new CMSProcessableByteArray(signedContent);
-                        signedData = new CMSSignedData(content, signatureBytes);
+                        // Read as a stream: signatures in PDFs are padded with zeros
+                        signedData =
+                                new CMSSignedData(
+                                        content, new ByteArrayInputStream(signatureBytes));
                     }
 
                     Store<X509CertificateHolder> certStore = signedData.getCertificates();
