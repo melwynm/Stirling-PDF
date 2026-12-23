@@ -26,6 +26,9 @@ import org.springframework.web.bind.annotation.InitBinder;
 import org.springframework.web.bind.annotation.ModelAttribute;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 
 import jakarta.validation.Valid;
 
@@ -89,6 +92,17 @@ public class AutoRotateController {
             value = "/auto-rotate-pdf",
             queueable = true,
             resourceWeight = 75)
+    @ApiResponse(
+            responseCode = "200",
+            description = "The rotated PDF, or the per-page report when dryRun is true",
+            content = {
+                @Content(
+                        mediaType = "application/pdf",
+                        schema = @Schema(type = "string", format = "binary")),
+                @Content(
+                        mediaType = "application/json",
+                        schema = @Schema(implementation = AutoRotateAnalysisResult.class))
+            })
     @Operation(
             summary = "Detect and fix the orientation of every page",
             description =
