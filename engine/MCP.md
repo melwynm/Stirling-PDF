@@ -169,6 +169,8 @@ remove-pages, extract-pages, table-of-contents editing, attachments, color repla
 
 `stirling_call_endpoint` and the typed endpoint wrappers support `async_job=true`. Add `wait_for_job=true` to poll
 until completion and fetch the final result, or call `stirling_get_job_status` later with the returned job id.
+When a job produces several files, each one is downloaded and listed under `savedFiles`. They go into a folder named
+after `output_path` without its extension, or after the job id when no path is given.
 
 ## n8n E-Sign Automation
 
@@ -206,7 +208,7 @@ The engine PDF editor workflow uses `pdftohtml`. Install Poppler and ensure `pdf
 
 - Add more first-class wrappers for remaining backend tools.
 - Mark unsupported/client-only tools clearly, for example `removeAnnotations`.
-- Detect missing Java endpoints such as the current `removeImage` mismatch.
+- Detect operations whose Java endpoint is missing.
 
 ### Contract Tests Against Backend
 

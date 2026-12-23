@@ -1,6 +1,7 @@
 package stirling.software.SPDF.controller.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
@@ -81,6 +82,22 @@ class SplitPdfBySizeControllerTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getHeaders().getContentType())
                 .isEqualTo(MediaType.APPLICATION_OCTET_STREAM);
+    }
+
+    @Test
+    @DisplayName("Should name a split size it cannot read")
+    void shouldRejectUnreadableSize() throws Exception {
+        SplitPdfBySizeOrCountRequest request = new SplitPdfBySizeOrCountRequest();
+        request.setFileInput(
+                new MockMultipartFile(
+                        "fileInput", "input.pdf", MediaType.APPLICATION_PDF_VALUE, new byte[1]));
+        request.setSplitType(0);
+        request.setSplitValue("huge");
+        when(pdfDocumentFactory.load(any(MultipartFile.class))).thenReturn(new PDDocument());
+
+        assertThatThrownBy(() -> controller.autoSplitPdf(request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("split value: huge");
     }
 
     @Test

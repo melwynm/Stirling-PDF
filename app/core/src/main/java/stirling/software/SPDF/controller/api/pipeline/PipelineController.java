@@ -9,10 +9,12 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import org.springframework.core.io.Resource;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -62,8 +64,8 @@ public class PipelineController {
             @ModelAttribute HandleDataRequest request) throws DatabindException, JacksonException {
         MultipartFile[] files = request.getFileInput();
         String jsonString = request.getJson();
-        if (files == null) {
-            return null;
+        if (files == null || files.length == 0) {
+            throw new IllegalArgumentException("fileInput is required");
         }
         PipelineConfig config = objectMapper.readValue(jsonString, PipelineConfig.class);
         log.info("Received POST request to /handleData with {} files", files.length);
@@ -79,12 +81,14 @@ public class PipelineController {
 
         try {
             List<Resource> inputFiles = processor.generateInputFiles(files);
-            if (inputFiles == null || inputFiles.isEmpty()) {
-                return null;
-            }
             PipelineResult result = processor.runPipelineAgainstFiles(inputFiles, config);
             List<Resource> outputFiles = result.getOutputFiles();
-            if (outputFiles != null && outputFiles.size() == 1) {
+            if (result.isHasErrors() && outputFiles.isEmpty()) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "The pipeline produced no files. " + result.getErrorLog());
+            }
+            if (outputFiles.size() == 1) {
                 // If there is only one file, return it directly — stream without int-overflow
                 Resource singleFile = outputFiles.get(0);
                 TempFile singleTempFile = new TempFile(tempFileManager, ".out");
@@ -101,8 +105,6 @@ public class PipelineController {
                     singleTempFile.close();
                     throw e;
                 }
-            } else if (outputFiles == null) {
-                return null;
             }
             // Multiple files: stream into a zip TempFile
             TempFile zipTempFile = new TempFile(tempFileManager, ".zip");
@@ -135,9 +137,11 @@ public class PipelineController {
                 zipTempFile.close();
                 throw e;
             }
+        } catch (RuntimeException e) {
+            throw e;
         } catch (Exception e) {
             log.error("Error handling data: ", e);
-            return null;
+            throw new RuntimeException("Pipeline failed: " + e.getMessage(), e);
         }
     }
 }
