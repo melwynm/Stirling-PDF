@@ -80,6 +80,7 @@ public class ConvertMarkdownToPdf {
                 try (java.util.zip.ZipInputStream zipIn =
                         io.github.pixee.security.ZipSecurity.createHardenedInputStream(
                                 new java.io.ByteArrayInputStream(fileInput.getBytes()))) {
+                    ZipBombGuard.Budget budget = new ZipBombGuard.Budget();
                     java.util.zip.ZipEntry entry;
                     while ((entry = zipIn.getNextEntry()) != null) {
                         if (!entry.isDirectory()) {
@@ -91,7 +92,7 @@ public class ConvertMarkdownToPdf {
                                                 + entry.getName());
                             }
                             java.nio.file.Files.createDirectories(filePath.getParent());
-                            java.nio.file.Files.copy(zipIn, filePath);
+                            budget.copyEntry(zipIn, filePath);
                         }
                         zipIn.closeEntry();
                     }

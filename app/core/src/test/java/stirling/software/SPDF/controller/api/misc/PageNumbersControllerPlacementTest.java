@@ -1,25 +1,18 @@
 package stirling.software.SPDF.controller.api.misc;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
-import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
 
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.rendering.PDFRenderer;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -27,15 +20,11 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.core.io.Resource;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockMultipartFile;
 
 import stirling.software.SPDF.model.api.misc.AddPageNumbersRequest;
 import stirling.software.common.service.CustomPDFDocumentFactory;
-import stirling.software.common.util.TempFile;
-import stirling.software.common.util.TempFileManager;
 
 /**
  * Where a page label ends up on the page as a reader sees it, found by rendering the output: the
@@ -49,27 +38,8 @@ class PageNumbersControllerPlacementTest {
     private static final String LABEL = "L";
 
     @Mock private CustomPDFDocumentFactory pdfDocumentFactory;
-    @Mock private TempFileManager tempFileManager;
 
     @InjectMocks private PageNumbersController controller;
-
-    @BeforeEach
-    void setUp() throws Exception {
-        lenient()
-                .when(tempFileManager.createManagedTempFile(anyString()))
-                .thenAnswer(
-                        inv -> {
-                            File f =
-                                    Files.createTempFile(
-                                                    "pgnum-placement", inv.<String>getArgument(0))
-                                            .toFile();
-                            f.deleteOnExit();
-                            TempFile tf = mock(TempFile.class);
-                            lenient().when(tf.getFile()).thenReturn(f);
-                            lenient().when(tf.getPath()).thenReturn(f.toPath());
-                            return tf;
-                        });
-    }
 
     @ParameterizedTest(name = "page rotated {0} degrees")
     @ValueSource(ints = {0, 90, 180, 270})
@@ -116,12 +86,7 @@ class PageNumbersControllerPlacementTest {
         request.setPosition(position);
         when(pdfDocumentFactory.load(file)).thenReturn(Loader.loadPDF(file.getBytes()));
 
-        ResponseEntity<Resource> response = controller.addPageNumbers(request);
-
-        byte[] labelled;
-        try (InputStream body = response.getBody().getInputStream()) {
-            labelled = body.readAllBytes();
-        }
+        byte[] labelled = controller.addPageNumbers(request).getBody();
         try (PDDocument output = Loader.loadPDF(labelled)) {
             return Ink.find(new PDFRenderer(output).renderImage(0));
         }
