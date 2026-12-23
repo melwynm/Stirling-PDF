@@ -95,7 +95,6 @@ class MobileScannerUploadFilterTest {
     @Test
     void leavesDisabledFeatureToTheController() throws Exception {
         properties.getSystem().setEnableMobileScanner(false);
-        properties.getSystem().setEnableMobileSignature(false);
 
         assertEquals(200, run(upload("unknown", 1024)).getStatus());
         verify(chain).doFilter(any(), any());

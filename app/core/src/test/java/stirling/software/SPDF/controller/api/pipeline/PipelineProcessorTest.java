@@ -14,6 +14,9 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.MockedConstruction;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -23,6 +26,7 @@ import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 
@@ -32,6 +36,7 @@ import stirling.software.SPDF.model.PipelineConfig;
 import stirling.software.SPDF.model.PipelineOperation;
 import stirling.software.SPDF.model.PipelineResult;
 import stirling.software.SPDF.service.ApiDocService;
+import stirling.software.common.model.enumeration.Role;
 import stirling.software.common.service.UserServiceInterface;
 import stirling.software.common.util.TempFileManager;
 
@@ -214,6 +219,52 @@ class PipelineProcessorTest {
         } finally {
             Files.deleteIfExists(tempPath);
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "/api/v1/user/get-api-key",
+                "/api/v1/admin/settings",
+                "/api/v1/general/../user/get-api-key",
+                "/api/v1/general/%2e%2e/user/get-api-key",
+                "http://example.com/api/v1/general/merge-pdfs"
+            })
+    void rejectsOperationsThatAreNotFileTools(String operation) throws Exception {
+        PipelineOperation op = new PipelineOperation();
+        op.setOperation(operation);
+        op.setParameters(Map.of());
+        PipelineConfig config = new PipelineConfig();
+        config.setOperations(List.of(op));
+        List<Resource> files = List.of(new MyFileByteArrayResource());
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> pipelineProcessor.runPipelineAgainstFiles(files, config));
+        verify(pipelineProcessor, never()).sendWebRequest(anyString(), any());
+    }
+
+    @Test
+    void usesTheCallersOwnApiKey() {
+        when(userService.getCurrentUsername()).thenReturn("anna");
+        when(userService.getApiKeyForUser("anna")).thenReturn("anna-key");
+
+        assertEquals(
+                "anna-key",
+                ReflectionTestUtils.invokeMethod(pipelineProcessor, "getApiKeyForUser"));
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = "anonymousUser")
+    void usesTheInternalKeyOnlyWithoutAUser(String username) {
+        when(userService.getCurrentUsername()).thenReturn(username);
+        when(userService.getApiKeyForUser(Role.INTERNAL_API_USER.getRoleId()))
+                .thenReturn("internal-key");
+
+        assertEquals(
+                "internal-key",
+                ReflectionTestUtils.invokeMethod(pipelineProcessor, "getApiKeyForUser"));
     }
 
     private static class MyFileByteArrayResource extends ByteArrayResource {

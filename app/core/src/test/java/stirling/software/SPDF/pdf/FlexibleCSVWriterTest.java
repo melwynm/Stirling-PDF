@@ -42,8 +42,7 @@ class FlexibleCSVWriterTest {
         when(table.getRows()).thenReturn(List.of(cells));
         StringWriter out = new StringWriter();
 
-        new FlexibleCSVWriter(
-                        CSVFormat.EXCEL.builder().setQuoteMode(QuoteMode.ALL).build())
+        new FlexibleCSVWriter(CSVFormat.EXCEL.builder().setQuoteMode(QuoteMode.ALL).build())
                 .write(out, List.of(table));
 
         assertEquals("\"'=SUM(A1:A2)\",\"Alice\",\"-42\"\r\n", out.toString());
