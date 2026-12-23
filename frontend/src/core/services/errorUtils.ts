@@ -18,6 +18,12 @@ export async function normalizeAxiosErrorData(data: any): Promise<any> {
   return data;
 }
 
+/** The server's explanation, from the problem details (RFC 7807) it answers errors with. */
+export function extractProblemDetail(payload: any): string | undefined {
+  const detail = payload?.detail;
+  return typeof detail === 'string' && detail.trim() ? detail : undefined;
+}
+
 export function extractErrorFileIds(payload: any): string[] | undefined {
   if (!payload) return undefined;
   if (Array.isArray(payload?.errorFileIds)) return payload.errorFileIds as string[];

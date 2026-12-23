@@ -3,6 +3,8 @@ package stirling.software.SPDF.controller.api.security;
 import java.beans.PropertyEditorSupport;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.security.MessageDigest;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.PKIXCertPathBuilderResult;
@@ -23,6 +25,10 @@ import org.bouncycastle.cms.CMSSignedData;
 import org.bouncycastle.cms.SignerInformation;
 import org.bouncycastle.cms.SignerInformationStore;
 import org.bouncycastle.cms.jcajce.JcaSimpleSignerInfoVerifierBuilder;
+import org.bouncycastle.operator.DigestCalculator;
+import org.bouncycastle.operator.jcajce.JcaDigestCalculatorProviderBuilder;
+import org.bouncycastle.tsp.TimeStampToken;
+import org.bouncycastle.tsp.TimeStampTokenInfo;
 import org.bouncycastle.util.Store;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -49,6 +55,9 @@ import stirling.software.common.util.ExceptionUtils;
 @SecurityApi
 @RequiredArgsConstructor
 public class ValidateSignatureController {
+
+    /** PDF sub-filter identifying an RFC 3161 document timestamp (PAdES-LTV). */
+    private static final String SUBFILTER_RFC3161 = "ETSI.RFC3161";
 
     private final CustomPDFDocumentFactory pdfDocumentFactory;
     private final CertificateValidationService certValidationService;
@@ -117,8 +126,31 @@ public class ValidateSignatureController {
                     byte[] signedContent = sig.getSignedContent(new ByteArrayInputStream(pdfBytes));
                     byte[] signatureBytes = sig.getContents(new ByteArrayInputStream(pdfBytes));
 
-                    CMSProcessable content = new CMSProcessableByteArray(signedContent);
-                    CMSSignedData signedData = new CMSSignedData(content, signatureBytes);
+                    // A document timestamp carries its signed content (a TSTInfo) inside the CMS
+                    // rather than being detached over the document, so it is parsed on its own and
+                    // tied to the document through the TSTInfo's message imprint.
+                    boolean isDocTimeStamp = SUBFILTER_RFC3161.equals(sig.getSubFilter());
+                    CMSSignedData signedData;
+                    Date timeStampGenTime = null;
+                    if (isDocTimeStamp) {
+                        signedData = new CMSSignedData(new ByteArrayInputStream(signatureBytes));
+                        TimeStampTokenInfo info = new TimeStampToken(signedData).getTimeStampInfo();
+                        timeStampGenTime = info.getGenTime();
+                        // Without this check a valid token for some other document would pass.
+                        if (!timestampCoversContent(info, signedContent)) {
+                            result.setValid(false);
+                            result.setErrorMessage(
+                                    "Timestamp message imprint does not match the document");
+                            results.add(result);
+                            continue;
+                        }
+                    } else {
+                        CMSProcessable content = new CMSProcessableByteArray(signedContent);
+                        // Read as a stream: signatures in PDFs are padded with zeros
+                        signedData =
+                                new CMSSignedData(
+                                        content, new ByteArrayInputStream(signatureBytes));
+                    }
 
                     Store<X509CertificateHolder> certStore = signedData.getCertificates();
                     SignerInformationStore signerStore = signedData.getSignerInfos();
@@ -151,7 +183,12 @@ public class ValidateSignatureController {
                         CertificateValidationService.ValidationTime validationTimeResult =
                                 certValidationService.extractValidationTime(signerInfo);
                         Date validationTime;
-                        if (validationTimeResult == null) {
+                        if (timeStampGenTime != null) {
+                            // Distinct from "timestamp", which means a signature countersigned by a
+                            // TSA. This one attests the whole document.
+                            validationTime = timeStampGenTime;
+                            result.setValidationTimeSource("document-timestamp");
+                        } else if (validationTimeResult == null) {
                             validationTime = new Date();
                             result.setValidationTimeSource("current");
                         } else {
@@ -225,9 +262,11 @@ public class ValidateSignatureController {
                         // Set basic signature info
                         result.setSignerName(sig.getName());
                         result.setSignatureDate(
-                                sig.getSignDate() != null
-                                        ? sig.getSignDate().getTime().toString()
-                                        : null);
+                                timeStampGenTime != null
+                                        ? timeStampGenTime.toString()
+                                        : sig.getSignDate() != null
+                                                ? sig.getSignDate().getTime().toString()
+                                                : null);
                         result.setReason(sig.getReason());
                         result.setLocation(sig.getLocation());
 
@@ -289,5 +328,19 @@ public class ValidateSignatureController {
         }
 
         return ResponseEntity.ok(results);
+    }
+
+    /**
+     * True when the timestamp token was issued over exactly these bytes. The TSA chooses the digest
+     * algorithm, so it is taken from the token.
+     */
+    private static boolean timestampCoversContent(TimeStampTokenInfo info, byte[] signedContent)
+            throws Exception {
+        DigestCalculator digest =
+                new JcaDigestCalculatorProviderBuilder().build().get(info.getHashAlgorithm());
+        try (OutputStream out = digest.getOutputStream()) {
+            out.write(signedContent);
+        }
+        return MessageDigest.isEqual(digest.getDigest(), info.getMessageImprintDigest());
     }
 }

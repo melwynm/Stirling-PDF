@@ -29,6 +29,15 @@ import { adjustContrastOperationConfig } from "@app/hooks/tools/adjustContrast/u
 import { getSynonyms } from "@app/utils/toolSynonyms";
 import { useProprietaryToolRegistry } from "@app/data/useProprietaryToolRegistry";
 import GetPdfInfo from "@app/tools/GetPdfInfo";
+import TimestampPdf from "@app/tools/TimestampPdf";
+import AutoRotate from "@app/tools/AutoRotate";
+import CheckAccessibility from "@app/tools/CheckAccessibility";
+import { timestampPdfOperationConfig } from "@app/hooks/tools/timestampPdf/useTimestampPdfOperation";
+import { autoRotateOperationConfig } from "@app/hooks/tools/autoRotate/useAutoRotateOperation";
+import { fixAccessibilityOperationConfig } from "@app/hooks/tools/accessibility/useFixAccessibilityOperation";
+import TimestampPdfSettings from "@app/components/tools/timestampPdf/TimestampPdfSettings";
+import AutoRotateSettings from "@app/components/tools/autoRotate/AutoRotateSettings";
+import FixAccessibilitySettings from "@app/components/tools/accessibility/FixAccessibilitySettings";
 import AddWatermark from "@app/tools/AddWatermark";
 import AddStamp from "@app/tools/AddStamp";
 import AddAttachments from "@app/tools/AddAttachments";
@@ -240,6 +249,19 @@ export function useTranslatedToolCatalog(): TranslatedToolCatalog {
           order: 10,
         },
       },
+      timestampPdf: {
+        icon: <LocalIcon icon="schedule-rounded" width="1.5rem" height="1.5rem" />,
+        name: t("home.timestampPdf.title", "Timestamp PDF"),
+        component: TimestampPdf,
+        description: t("home.timestampPdf.desc", "Add an RFC 3161 document timestamp to prove when your PDF existed"),
+        categoryId: ToolCategoryId.STANDARD_TOOLS,
+        subcategoryId: SubcategoryId.SIGNING,
+        maxFiles: -1,
+        endpoints: ["timestamp-pdf"],
+        operationConfig: timestampPdfOperationConfig,
+        automationSettings: TimestampPdfSettings,
+        synonyms: getSynonyms(t, "timestampPdf"),
+      },
       requestSignatures: {
         icon: <LocalIcon icon="send-rounded" width="1.5rem" height="1.5rem" />,
         name: t('home.requestSignatures.title', 'Request Signatures'),
@@ -442,6 +464,19 @@ export function useTranslatedToolCatalog(): TranslatedToolCatalog {
         automationSettings: null,
         maxFiles: 1,
       },
+      checkAccessibility: {
+        icon: <LocalIcon icon="accessibility-new-rounded" width="1.5rem" height="1.5rem" />,
+        name: t("home.checkAccessibility.title", "Check Accessibility"),
+        component: CheckAccessibility,
+        description: t("home.checkAccessibility.desc", "Find what makes a PDF hard to use with assistive technology, and fix its title and language"),
+        categoryId: ToolCategoryId.STANDARD_TOOLS,
+        subcategoryId: SubcategoryId.VERIFICATION,
+        maxFiles: -1,
+        endpoints: ["check-accessibility", "fix-accessibility"],
+        operationConfig: fixAccessibilityOperationConfig,
+        automationSettings: FixAccessibilitySettings,
+        synonyms: getSynonyms(t, "checkAccessibility"),
+      },
       validateSignature: {
         icon: <LocalIcon icon="verified-rounded" width="1.5rem" height="1.5rem" />,
         name: t("home.validateSignature.title", "Validate PDF Signature"),
@@ -535,6 +570,19 @@ export function useTranslatedToolCatalog(): TranslatedToolCatalog {
         operationConfig: rotateOperationConfig,
         automationSettings: RotateAutomationSettings,
         synonyms: getSynonyms(t, "rotate")
+      },
+      autoRotate: {
+        icon: <LocalIcon icon="screen-rotation-rounded" width="1.5rem" height="1.5rem" />,
+        name: t("home.autoRotate.title", "Auto Rotate"),
+        component: AutoRotate,
+        description: t("home.autoRotate.desc", "Detect which way up each page should be and rotate it upright"),
+        categoryId: ToolCategoryId.STANDARD_TOOLS,
+        subcategoryId: SubcategoryId.PAGE_FORMATTING,
+        maxFiles: -1,
+        endpoints: ["auto-rotate-pdf"],
+        operationConfig: autoRotateOperationConfig,
+        automationSettings: AutoRotateSettings,
+        synonyms: getSynonyms(t, "autoRotate"),
       },
       split: {
         icon: <LocalIcon icon="content-cut-rounded" width="1.5rem" height="1.5rem" />,

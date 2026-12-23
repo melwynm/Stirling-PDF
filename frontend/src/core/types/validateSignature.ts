@@ -7,7 +7,7 @@ export interface SignatureValidationBackendResult {
   notExpired: boolean;
   revocationChecked?: boolean | null;
   revocationStatus?: string | null; // "not-checked" | "good" | "revoked" | "soft-fail" | "unknown"
-  validationTimeSource?: string | null; // "current" | "signing-time" | "timestamp"
+  validationTimeSource?: string | null; // "current" | "signing-time" | "timestamp" | "document-timestamp"
   revisionNumber?: number | null;
   revisionLength?: number | null;
   coversWholeDocument?: boolean | null;
@@ -39,7 +39,7 @@ export interface SignatureValidationSignature {
   notExpired: boolean;
   revocationChecked?: boolean | null;
   revocationStatus?: string | null; // "not-checked" | "good" | "revoked" | "soft-fail" | "unknown"
-  validationTimeSource?: string | null; // "current" | "signing-time" | "timestamp"
+  validationTimeSource?: string | null; // "current" | "signing-time" | "timestamp" | "document-timestamp"
   revisionNumber: number;
   revisionLength: number;
   coversWholeDocument: boolean;
