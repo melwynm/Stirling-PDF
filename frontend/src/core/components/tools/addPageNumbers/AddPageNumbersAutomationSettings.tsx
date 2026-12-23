@@ -34,6 +34,7 @@ const AddPageNumbersAutomationSettings = ({
           disabled={disabled}
           file={null}
           showQuickGrid={true}
+          automation
         />
       </Stack>
 

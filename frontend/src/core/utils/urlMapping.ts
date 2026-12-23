@@ -11,6 +11,7 @@ export const URL_TO_TOOL_MAP: Record<string, ToolId> = {
   '/compress-pdf': 'compress',
   '/rotate': 'rotate',
   '/rotate-pdf': 'rotate',
+  '/auto-rotate-pdf': 'autoRotate',
   '/repair': 'repair',
   '/flatten': 'flatten',
   '/crop': 'crop',
@@ -47,6 +48,7 @@ export const URL_TO_TOOL_MAP: Record<string, ToolId> = {
   '/remove-cert-sign': 'removeCertSign',
   '/unlock-pdf-forms': 'unlockPDFForms',
   '/validate-signature': 'validateSignature',
+  '/timestamp-pdf': 'timestampPdf',
 
   // Content manipulation
   '/sanitize': 'sanitize',
@@ -126,6 +128,7 @@ export const URL_TO_TOOL_MAP: Record<string, ToolId> = {
   '/stamp': 'addStamp',
   '/view-pdf': 'read',
   '/get-info-on-pdf': 'getPdfInfo',
+  '/check-accessibility': 'checkAccessibility',
   '/remove-image-pdf': 'removeImage',
   '/replace-and-invert-color-pdf': 'replaceColor',
   '/pipeline': 'automate',

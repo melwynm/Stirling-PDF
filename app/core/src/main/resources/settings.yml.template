@@ -84,6 +84,9 @@ security:
     revocation:
       mode: none # Revocation checking mode: 'none' (disabled), 'ocsp' (OCSP only), 'crl' (CRL only), 'ocsp+crl' (OCSP with CRL fallback)
       hardFail: false # Fail validation if revocation status cannot be determined (true=strict, false=soft-fail)
+  timestamp:
+    defaultTsaUrl: http://timestamp.digicert.com # Default Time Stamp Authority (TSA) for the Timestamp PDF tool (RFC 3161)
+    customTsaUrls: [] # Additional TSA URLs users may choose (e.g. ['https://tsa.example.com/timestamp']). Users can only pick the built-in servers and these
   signing:
     trustedProxies: ["127.0.0.0/8", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"] # Reverse proxies (IPs or CIDR ranges) allowed to report the signer's IP address through X-Forwarded-For. List only your proxy if untrusted clients share its network
     kms:

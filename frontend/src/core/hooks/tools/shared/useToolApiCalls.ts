@@ -1,4 +1,5 @@
 import { useCallback, useRef } from 'react';
+import i18n from 'i18next';
 import axios, {type CancelTokenSource} from 'axios'; // Real axios for static methods (CancelToken, isCancel)
 import apiClient from '@app/services/apiClient'; // Our configured instance
 import { processResponse, ResponseHandler } from '@app/utils/toolResponseProcessor';
@@ -10,6 +11,8 @@ import type { StirlingFile, FileId } from '@app/types/fileContext';
 export interface ApiCallsConfig<TParams = void> {
   endpoint: string | ((params: TParams) => string);
   buildFormData: (params: TParams, file: File) => FormData;
+  paramsPerFile?: (params: TParams, files: File[]) => Promise<TParams[]>;
+  allOrNothing?: (params: TParams) => boolean;
   filePrefix?: string;
   responseHandler?: ResponseHandler;
   preserveBackendFilename?: boolean;
@@ -34,6 +37,9 @@ export const useToolApiCalls = <TParams = void>() => {
     // Create cancel token for this operation
     cancelTokenRef.current = axios.CancelToken.source();
 
+    const paramsPerFile = await config.paramsPerFile?.(params, validFiles);
+    const allOrNothing = config.allOrNothing?.(params) ?? false;
+
     for (let i = 0; i < validFiles.length; i++) {
       const file = validFiles[i];
 
@@ -42,8 +48,9 @@ export const useToolApiCalls = <TParams = void>() => {
       onStatus(`Processing ${file.name} (${i + 1}/${total})`);
 
       try {
-        const formData = config.buildFormData(params, file);
-        const endpoint = typeof config.endpoint === 'function' ? config.endpoint(params) : config.endpoint;
+        const fileParams = paramsPerFile?.[i] ?? params;
+        const formData = config.buildFormData(fileParams, file);
+        const endpoint = typeof config.endpoint === 'function' ? config.endpoint(fileParams) : config.endpoint;
         console.debug('[processFiles] POST', { endpoint, name: file.name });
         const responseFiles = shouldUseAsyncJob([file])
           ? await submitAndWaitForJob(endpoint, formData, [file], {
@@ -72,6 +79,10 @@ export const useToolApiCalls = <TParams = void>() => {
         const empty = isEmptyOutput(responseFiles);
         if (empty) {
           console.warn('[processFiles] Empty output treated as failure', { name: file.name });
+          // The catch below marks the file and stops the batch
+          if (allOrNothing) {
+            throw new Error('Empty output');
+          }
           failedFiles.push(file.name);
           try {
             markFileError?.(file.fileId);
@@ -96,6 +107,13 @@ export const useToolApiCalls = <TParams = void>() => {
           markFileError?.(file.fileId);
         } catch (e) {
           console.debug('markFileError', e);
+        }
+        // Thrown before any output is returned, so no file is changed
+        if (allOrNothing) {
+          throw new Error(
+            i18n.t('batchStopped', '{{name}} could not be processed, so no files were changed.', { name: file.name }),
+            { cause: error }
+          );
         }
       }
     }

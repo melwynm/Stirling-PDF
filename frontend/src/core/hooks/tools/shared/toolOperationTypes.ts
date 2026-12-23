@@ -74,6 +74,19 @@ export interface SingleFileToolOperationConfig<TParams> extends BaseToolOperatio
   /** Builds FormData for API request. */
   buildFormData: ((params: TParams, file: File) => FormData);
 
+  /**
+   * Parameters for each file of a batch, in order, for tools where one file's request
+   * depends on the files before it (e.g. numbering that carries on across files).
+   * When omitted, every file gets the same parameters. Not used by automations.
+   */
+  paramsPerFile?: (params: TParams, files: File[]) => Promise<TParams[]>;
+
+  /**
+   * When it returns true, one failed file stops the batch and no file is changed.
+   * Use when the outputs only make sense together. When omitted, files that succeed are kept.
+   */
+  allOrNothing?: (params: TParams) => boolean;
+
   /** API endpoint for the operation. Can be static string or function for dynamic routing. */
   endpoint: string | ((params: TParams) => string);
 

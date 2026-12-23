@@ -4,6 +4,7 @@ apply = "Apply"
 applyAndContinue = "Save & Leave"
 areYouSure = "Are you sure you want to leave?"
 back = "Back"
+batchStopped = "{{name}} could not be processed, so no files were changed."
 black = "Black"
 blue = "Blue"
 bored = "Bored Waiting?"
@@ -266,6 +267,11 @@ placeDesc = "Click on the PDF to add your image"
 configure = "Configure Image"
 
 [addPageNumbers]
+batesDigits = "Digits"
+batesInfo = "Numbers every page with a fixed number of digits, such as ABC000001. Numbering carries on across all the selected files, in the order shown."
+batesInfoAutomation = "Numbers every page with a fixed number of digits, such as ABC000001. In an automation, each file starts again from the starting number."
+batesPrefix = "Prefix"
+batesSuffix = "Suffix"
 configuration = "Configuration"
 customize = "Customize Appearance"
 customNumberDesc = "e.g., \"Page {n}\" or leave blank for just numbers"
@@ -273,6 +279,7 @@ customTextDesc = "Custom Text"
 fontName = "Font Name"
 fontSize = "Font Size"
 header = "Add Page Numbers"
+numberingStyle = "Numbering style"
 numberPagesDesc = "e.g., 1,3,5-8 or leave blank for all pages"
 pagesAndStarting = "Pages & Starting Number"
 positionAndPages = "Position & Pages"
@@ -284,7 +291,9 @@ zeroPad = "Zero‑pad Width (Bates Stamping)"
 zeroPadTooltip = "Zero‑pad (Bates Stamp) page numbers to this width (e.g., 3 ⇒ 001). Set 0 to disable."
 
 [addPageNumbers.error]
+batesLimit = "Bates numbers cannot go past {{max}}. Choose a lower starting number."
 failed = "Add page numbers operation failed"
+pageCount = "Could not count the pages of {{name}}."
 
 [addPageNumbers.results]
 title = "Page Number Results"
@@ -296,6 +305,10 @@ title = "Page Number Results"
 4 = "Starting Number"
 5 = "Pages to Number"
 6 = "Custom Text Format"
+
+[addPageNumbers.styles]
+bates = "Bates"
+pageNumbers = "Page numbers"
 
 [addPassword]
 completed = "Password protection applied"
@@ -1842,6 +1855,72 @@ secureWorkflowDesc = "Secures PDF documents by removing potentially malicious co
 [autoRename]
 description = "This tool will automatically rename PDF files based on their content. It analyzes the document to find the most suitable title from the text."
 
+[autoRotate]
+submit = "Auto Rotate"
+
+[autoRotate.confidenceThreshold]
+title = "Confidence threshold"
+
+[autoRotate.detectionMode]
+auto = "Auto"
+osd = "OCR only"
+text = "Text only"
+title = "Detection method"
+
+[autoRotate.error]
+failed = "An error occurred while auto-rotating the PDF."
+
+[autoRotate.inferUndetected]
+title = "Rotate low confidence pages to match"
+
+[autoRotate.report]
+applied = "{{degrees}}° CW"
+confidenceValue = "Confidence {{value}}"
+noChange = "No change"
+pageLabel = "Page {{number}}"
+summary = "{{rotated}} of {{total}} pages rotated, {{unchanged}} left as they are"
+title = "Detection report"
+
+[autoRotate.report.method]
+inferred = "Matched"
+none = "Skipped"
+osd = "OCR"
+text = "Text"
+
+[autoRotate.report.note]
+belowThreshold = "Below threshold"
+blankPage = "Page is blank"
+inferredFromDocument = "Same as the other pages"
+noDominantDirection = "Mixed text directions"
+osdFailed = "No readable text found"
+osdNoVerdict = "Could not tell which way up"
+tesseractUnavailable = "OCR not installed"
+tooFewGlyphs = "Too little text"
+
+[autoRotate.results]
+title = "Auto Rotate Results"
+
+[autoRotate.settings]
+title = "Settings"
+
+[autoRotate.tooltip.confidenceThreshold]
+text = "How certain the check has to be before a page is turned. Lower it to rotate more pages, raise it to leave more pages untouched."
+title = "Confidence threshold"
+
+[autoRotate.tooltip.description]
+text = "Works out which way up each page should be and turns it the right way round. Pages that are already upright are left alone."
+
+[autoRotate.tooltip.detectionMode]
+text = "Auto reads the text on the page first, then looks at the page as an image if that is not enough. Text only skips the image check, which is quickest for documents that were never scanned. OCR only treats every page as an image."
+title = "Detection method"
+
+[autoRotate.tooltip.header]
+title = "Auto Rotate"
+
+[autoRotate.tooltip.inferUndetected]
+text = "Blank or nearly blank pages cannot be checked on their own. When every page that could be read needs the same turn, these pages are turned to match them."
+title = "Rotate low confidence pages to match"
+
 [autoSizeSplitPDF]
 tags = "pdf,split,document,organization"
 
@@ -2374,6 +2453,56 @@ title = "Change Permissions"
 
 [changePermissions.tooltip.warning]
 text = "To make these permissions unchangeable, use the Add Password tool to set an owner password."
+
+[checkAccessibility]
+check = "Check accessibility"
+results = "Fixed Files"
+submit = "Apply Fixes"
+
+[checkAccessibility.checks]
+assistiveAccess = "Assistive technology access"
+bookmarks = "Bookmarks"
+documentLanguage = "Document language"
+documentTitle = "Document title"
+figureDescriptions = "Image descriptions"
+fontsEmbedded = "Embedded fonts"
+formFieldNames = "Form field names"
+headings = "Headings"
+tabOrder = "Tab order"
+tableHeaders = "Table headers"
+tagged = "Tags"
+textLayer = "Readable text"
+titleShown = "Title shown in viewers"
+
+[checkAccessibility.error]
+fixFailed = "An error occurred while fixing the PDF."
+
+[checkAccessibility.fix]
+info = "Sets the title and language, makes viewers show the title, and makes the Tab key follow the page structure. Tags and image descriptions have to be added in the program the document was made with."
+keepCurrent = "Leave blank to keep the current one"
+language = "Language code, such as en-GB or fr-FR"
+languageInvalid = "Enter a language code such as en, en-GB or fr-FR"
+title = "Document title"
+
+[checkAccessibility.pdfUa]
+compliant = "Passes the automatic PDF/UA-1 checks."
+failedRules = "PDF/UA-1 rules that fail: {{number}}"
+unavailable = "The PDF/UA-1 check could not run on this file."
+
+[checkAccessibility.report]
+limits = "These checks are automatic. A clean report does not prove that a document is accessible: reading order and the wording of descriptions need a person to review them."
+pages = "Pages: {{pages}}"
+summary = "Problems: {{failed}}, to review: {{warnings}}, passed: {{passed}}"
+
+[checkAccessibility.status]
+fail = "Problem"
+notApplicable = "Not needed"
+pass = "Passed"
+warning = "Review"
+
+[checkAccessibility.steps]
+check = "Check"
+fix = "Fix title and language"
 
 [colorPicker]
 title = "Choose colour"
@@ -3502,7 +3631,7 @@ title = "Add image"
 
 [home.addPageNumbers]
 desc = "Add Page numbers throughout a document in a set location"
-tags = "number,pagination,count,add page numbers,page numbering,page numbers,footer,header,number pages,sequential,pagination tool"
+tags = "number,pagination,count,add page numbers,page numbering,page numbers,footer,header,number pages,sequential,pagination tool,bates,bates numbering,bates stamp"
 title = "Add Page Numbers"
 
 [home.addPassword]
@@ -3544,6 +3673,11 @@ desc = "Auto renames a PDF file based on its detected header"
 tags = "auto-detect,header-based,organize,relabel,auto rename,automatic rename,smart rename,rename by content,filename,file naming,detect title"
 title = "Auto Rename PDF File"
 
+[home.autoRotate]
+desc = "Detect which way up each page should be and rotate it upright"
+tags = "auto rotate,fix orientation,upside down,sideways,straighten,orient,detect orientation,correct rotation,auto orient,scanned,OSD"
+title = "Auto Rotate"
+
 [home.autoSizeSplitPDF]
 desc = "Automatically split PDFs by file size or page count"
 tags = "auto,split,size"
@@ -3573,6 +3707,11 @@ title = "Change Metadata"
 desc = "Change document restrictions and permissions"
 tags = "permissions,restrictions,rights,access control,allow,deny,printing,copying,editing,modify permissions,security settings,user rights"
 title = "Change Permissions"
+
+[home.checkAccessibility]
+desc = "Find what makes a PDF hard to use with assistive technology, and fix its title and language"
+tags = "accessibility,accessible,PDF/UA,WCAG,screen reader,assistive technology,tagged PDF,alt text,document language,document title,a11y,Section 508,EN 301 549"
+title = "Check Accessibility"
 
 [home.compare]
 desc = "Compares and shows the differences between 2 PDF Documents"
@@ -3826,6 +3965,11 @@ title = "Split PDF by Sections"
 desc = "View API documentation and test endpoints"
 tags = "API,documentation,test,swagger,API docs,REST API,endpoints,developer,API reference,API testing,OpenAPI,integration,developer docs"
 title = "API Documentation"
+
+[home.timestampPdf]
+desc = "Add an RFC 3161 document timestamp to prove when your PDF existed"
+tags = "timestamp,RFC 3161,TSA,time stamp authority,document timestamp,proof of existence,timestamp token,trusted timestamp,notarise"
+title = "Timestamp PDF"
 
 [home.unlockPDFForms]
 desc = "Remove read-only property of form fields in a PDF document."
@@ -6867,6 +7011,22 @@ tags = "CSV,Table Extraction,extract,convert"
 
 [theme]
 toggle = "Toggle Theme"
+
+[timestampPdf]
+results = "Timestamp Results"
+submit = "Apply Timestamp"
+
+[timestampPdf.error]
+failed = "An error occurred while timestamping the PDF."
+
+[timestampPdf.options]
+note = "Only a SHA-256 hash of your document is sent to the timestamp server, never the PDF itself."
+
+[timestampPdf.options.tsaUrl]
+label = "Timestamp server"
+
+[timestampPdf.steps]
+settings = "Settings"
 
 [toolPanel]
 alpha = "Alpha"

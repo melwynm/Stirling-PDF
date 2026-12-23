@@ -48,6 +48,9 @@ export const TOOL_CREDIT_COSTS: Record<ToolId, number> = {
   getPdfInfo: CREDIT_COSTS.MEDIUM,
   validateSignature: CREDIT_COSTS.SMALL,
   read: CREDIT_COSTS.SMALL,
+  timestampPdf: CREDIT_COSTS.SMALL,
+  autoRotate: CREDIT_COSTS.SMALL,
+  checkAccessibility: CREDIT_COSTS.SMALL,
 
   // Medium operations (3 credits)
   // Preserve the existing fallback cost for these workspace tools.
