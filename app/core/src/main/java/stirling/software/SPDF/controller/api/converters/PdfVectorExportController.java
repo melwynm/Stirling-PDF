@@ -22,6 +22,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import stirling.software.SPDF.config.EndpointConfiguration;
+import stirling.software.SPDF.config.swagger.FileResponse;
+import stirling.software.SPDF.config.swagger.StandardPdfResponse;
 import stirling.software.SPDF.model.api.converters.PdfVectorExportRequest;
 import stirling.software.common.annotations.AutoJobPostMapping;
 import stirling.software.common.annotations.api.ConvertApi;
@@ -46,6 +48,7 @@ public class PdfVectorExportController {
     private final EndpointConfiguration endpointConfiguration;
 
     @AutoJobPostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, value = "/vector/pdf")
+    @StandardPdfResponse
     @Operation(
             summary = "Convert PostScript formats to PDF",
             description =
@@ -91,6 +94,13 @@ public class PdfVectorExportController {
     }
 
     @AutoJobPostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, value = "/pdf/vector")
+    @FileResponse(
+            value = {
+                "application/postscript",
+                "application/vnd.hp-PCL",
+                "application/vnd.ms-xpsdocument"
+            },
+            description = "The vector file, in the content type of the chosen output format")
     @Operation(
             summary = "Convert PDF to vector format",
             description =

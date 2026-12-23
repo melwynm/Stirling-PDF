@@ -21,7 +21,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-import stirling.software.SPDF.config.swagger.MultiFileResponse;
+import stirling.software.SPDF.config.swagger.FileResponse;
 import stirling.software.SPDF.model.api.converters.SvgToPdfRequest;
 import stirling.software.SPDF.utils.SvgToPdf;
 import stirling.software.common.annotations.AutoJobPostMapping;
@@ -43,7 +43,9 @@ public class ConvertSvgToPDF {
     private final TempFileManager tempFileManager;
 
     @AutoJobPostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, value = "/svg/pdf")
-    @MultiFileResponse
+    @FileResponse(
+            value = {"application/pdf", "application/octet-stream"},
+            description = "The PDF, or a ZIP archive with one PDF per image")
     @Operation(
             summary = "Convert SVG to PDF",
             description =

@@ -20,7 +20,7 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-import stirling.software.SPDF.config.swagger.MultiFileResponse;
+import stirling.software.SPDF.config.swagger.FileResponse;
 import stirling.software.SPDF.model.api.general.SplitPdfBySizeOrCountRequest;
 import stirling.software.common.annotations.AutoJobPostMapping;
 import stirling.software.common.annotations.api.GeneralApi;
@@ -42,7 +42,7 @@ public class SplitPdfBySizeController {
     @AutoJobPostMapping(
             value = "/split-by-size-or-count",
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @MultiFileResponse
+    @FileResponse(description = "ZIP archive of the split PDFs")
     @Operation(
             summary = "Auto split PDF pages into separate documents based on size or count",
             description =

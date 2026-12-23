@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.Operation;
 
 import lombok.RequiredArgsConstructor;
 
+import stirling.software.SPDF.config.swagger.FileResponse;
 import stirling.software.common.annotations.AutoJobPostMapping;
 import stirling.software.common.annotations.api.ConvertApi;
 import stirling.software.common.configuration.RuntimePathConfig;
@@ -24,6 +25,7 @@ public class ConvertPDFToHtml {
     private final RuntimePathConfig runtimePathConfig;
 
     @AutoJobPostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, value = "/pdf/html")
+    @FileResponse(description = "ZIP archive with the HTML page and its images")
     @Operation(
             summary = "Convert PDF to HTML",
             description =

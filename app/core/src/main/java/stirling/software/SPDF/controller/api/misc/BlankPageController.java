@@ -26,6 +26,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+import stirling.software.SPDF.config.swagger.FileResponse;
 import stirling.software.SPDF.model.api.misc.RemoveBlankPagesRequest;
 import stirling.software.common.annotations.AutoJobPostMapping;
 import stirling.software.common.annotations.api.MiscApi;
@@ -77,6 +78,9 @@ public class BlankPageController {
     }
 
     @AutoJobPostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, value = "/remove-blanks")
+    @FileResponse(
+            description =
+                    "ZIP archive with a PDF of the pages that are not blank and, when there are any, a PDF of the blank pages")
     @Operation(
             summary = "Remove blank pages from a PDF file",
             description =

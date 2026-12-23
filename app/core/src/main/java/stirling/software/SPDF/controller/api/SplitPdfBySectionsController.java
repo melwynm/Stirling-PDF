@@ -28,7 +28,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-import stirling.software.SPDF.config.swagger.MultiFileResponse;
+import stirling.software.SPDF.config.swagger.FileResponse;
 import stirling.software.SPDF.model.SplitTypes;
 import stirling.software.SPDF.model.api.SplitPdfBySectionsRequest;
 import stirling.software.common.annotations.AutoJobPostMapping;
@@ -51,7 +51,10 @@ public class SplitPdfBySectionsController {
     @AutoJobPostMapping(
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
             value = "/split-pdf-by-sections")
-    @MultiFileResponse
+    @FileResponse(
+            value = {"application/pdf", "application/octet-stream"},
+            description =
+                    "ZIP archive with one PDF per section, or one PDF when the sections are merged")
     @Operation(
             summary = "Split PDF pages into smaller sections",
             description =

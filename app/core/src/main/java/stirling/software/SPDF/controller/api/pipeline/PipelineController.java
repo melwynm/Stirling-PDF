@@ -22,7 +22,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-import stirling.software.SPDF.config.swagger.MultiFileResponse;
+import stirling.software.SPDF.config.swagger.FileResponse;
 import stirling.software.SPDF.model.PipelineConfig;
 import stirling.software.SPDF.model.PipelineOperation;
 import stirling.software.SPDF.model.PipelineResult;
@@ -53,7 +53,7 @@ public class PipelineController {
     private final TempFileManager tempFileManager;
 
     @AutoJobPostMapping(value = "/handleData", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @MultiFileResponse
+    @FileResponse(description = "The result file, or a ZIP archive when there are several")
     @Operation(
             summary = "Execute automated PDF processing pipeline",
             description =

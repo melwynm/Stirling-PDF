@@ -25,7 +25,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-import stirling.software.SPDF.config.swagger.CsvConversionResponse;
+import stirling.software.SPDF.config.swagger.FileResponse;
 import stirling.software.SPDF.model.api.PDFWithPageNums;
 import stirling.software.SPDF.pdf.FlexibleCSVWriter;
 import stirling.software.common.annotations.AutoJobPostMapping;
@@ -46,7 +46,11 @@ public class ExtractCSVController {
     private final CustomPDFDocumentFactory pdfDocumentFactory;
 
     @AutoJobPostMapping(value = "/pdf/csv", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @CsvConversionResponse
+    @FileResponse(
+            value = {"text/csv", "application/zip"},
+            description =
+                    "CSV file of the table found, or a ZIP archive with one CSV file per table",
+            noContent = "No tables were found on the chosen pages")
     @Operation(
             summary = "Extracts a CSV document from a PDF",
             description =

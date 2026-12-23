@@ -45,6 +45,7 @@ import lombok.*;
 import lombok.extern.slf4j.Slf4j;
 
 import stirling.software.SPDF.config.EndpointConfiguration;
+import stirling.software.SPDF.config.swagger.StandardPdfResponse;
 import stirling.software.SPDF.model.api.misc.OptimizePdfRequest;
 import stirling.software.common.annotations.AutoJobPostMapping;
 import stirling.software.common.annotations.api.MiscApi;
@@ -923,6 +924,7 @@ public class CompressController {
             value = "/compress-pdf",
             queueable = true,
             resourceWeight = 85)
+    @StandardPdfResponse
     @Operation(
             summary = "Optimize PDF file",
             description =
