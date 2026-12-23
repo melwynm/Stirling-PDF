@@ -116,6 +116,22 @@ export const useToolOperation = <TParams>(
       return;
     }
 
+    // Tools cannot read password-protected files, so ask for the password first
+    const encryptedFiles = validFiles.filter(
+      file => selectors.getStirlingFileStub(file.fileId)?.processedFile?.isEncrypted === true
+    );
+    if (encryptedFiles.length > 0) {
+      encryptedFiles.forEach(file => fileActions.openEncryptedUnlockPrompt(file.fileId));
+      actions.setError(
+        encryptedFiles.length === 1
+          ? t('encryptedFileBlocked', 'File is password-protected. Unlock it first.')
+          : t('encryptedFilesBlocked', '{{count}} files are password-protected. Unlock them first.', {
+              count: encryptedFiles.length,
+            })
+      );
+      return;
+    }
+
     // Resolve the runtime endpoint from params (static string or function result).
     // Custom processors may omit endpoint entirely — result is undefined in that case.
     const runtimeEndpoint: string | undefined = config.endpoint

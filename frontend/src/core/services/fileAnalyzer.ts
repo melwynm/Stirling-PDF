@@ -1,6 +1,8 @@
 import { FileAnalysis, ProcessingStrategy } from '@app/types/processing';
 import { pdfWorkerManager } from '@app/services/pdfWorkerManager';
 
+const TRAILER_WINDOW_BYTES = 8 * 1024;
+
 export class FileAnalyzer {
   private static readonly SIZE_THRESHOLDS = {
     SMALL: 10 * 1024 * 1024,  // 10MB
@@ -54,6 +56,19 @@ export class FileAnalyzer {
   }
 
   /**
+   * Tells whether a PDF needs a password to open.
+   *
+   * Reads only the end of the file, where the trailer names the /Encrypt entry. Without that entry
+   * the file is not encrypted. With it, pdf.js decides: a file that has only an owner password
+   * opens normally and needs no prompt.
+   */
+  static async isPDFUserPasswordProtected(file: File): Promise<boolean> {
+    const tail = await file.slice(Math.max(0, file.size - TRAILER_WINDOW_BYTES)).arrayBuffer();
+    if (!new TextDecoder('latin1').decode(tail).includes('/Encrypt')) return false;
+    return (await this.quickPDFAnalysis(file)).isEncrypted;
+  }
+
+  /**
    * Quick PDF analysis without full processing
    */
   static async quickPDFAnalysis(file: File): Promise<{
@@ -72,14 +87,14 @@ export class FileAnalyzer {
       });
 
       const pageCount = pdf.numPages;
-      const isEncrypted = (pdf as any).isEncrypted;
 
       // Clean up using worker manager
       pdfWorkerManager.destroyDocument(pdf);
 
       return {
         pageCount,
-        isEncrypted,
+        // pdf.js opened it, so the reader needs no password
+        isEncrypted: false,
         isCorrupted: false
       };
 

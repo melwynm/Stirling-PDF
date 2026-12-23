@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Box, Center, Text, ActionIcon } from '@mantine/core';
+import { Box, Center, Text, ActionIcon, Button, Stack } from '@mantine/core';
+import { useTranslation } from 'react-i18next';
 import CloseIcon from '@mui/icons-material/Close';
+import LockIcon from '@mui/icons-material/Lock';
 
 import { useFileState, useFileActions } from "@app/contexts/FileContext";
 import { useFileWithUrl } from "@app/hooks/useFileWithUrl";
@@ -184,6 +186,7 @@ const EmbedPdfViewerContent = ({
 
   // Get current file from FileContext
   const { selectors, state } = useFileState();
+  const { t } = useTranslation();
   const { actions } = useFileActions();
   const activeFiles = selectors.getFiles();
   const activeFileIds = activeFiles.map(f => f.fileId);
@@ -331,6 +334,11 @@ const EmbedPdfViewerContent = ({
       return fileWithUrl;
     }
   }, [previewFile, fileWithUrl]);
+
+  // The viewer engine cannot open a password-protected file, so ask for the password instead
+  const isCurrentFileEncrypted = currentFile && isStirlingFile(currentFile)
+    ? selectors.getStirlingFileStub(currentFile.fileId)?.processedFile?.isEncrypted === true
+    : false;
 
   const bookmarkCacheKey = React.useMemo(() => {
     if (currentFile && isStirlingFile(currentFile)) {
@@ -913,11 +921,11 @@ const EmbedPdfViewerContent = ({
       // the effect re-fires before the async fetch completes.
     }
 
-    if (currentFile && (fileChanged || providerChanged)) {
+    if (currentFile && !isCurrentFileEncrypted && (fileChanged || providerChanged)) {
       console.log('[FormFill] Fetching form fields for:', currentFileId);
       fetchFormFields(currentFile, currentFileId ?? undefined);
     }
-  }, [isFormFillToolActive, currentFile, currentFileId, fetchFormFields]);
+  }, [isFormFillToolActive, currentFile, currentFileId, fetchFormFields, isCurrentFileEncrypted]);
 
   const sidebarWidthRem = 15;
   const totalRightMargin =
@@ -954,6 +962,22 @@ const EmbedPdfViewerContent = ({
       {!effectiveFile ? (
         <Center style={{ flex: 1 }}>
           <Text c="red">Error: No file provided to viewer</Text>
+        </Center>
+      ) : isCurrentFileEncrypted ? (
+        <Center style={{ flex: 1 }}>
+          <Stack align="center" gap="md">
+            <LockIcon style={{ fontSize: 48, opacity: 0.5 }} />
+            <Text fw={500}>{t('encryptedPdfUnlock.viewerMessage', 'This PDF is password-protected')}</Text>
+            <Button
+              onClick={() => {
+                if (currentFile && isStirlingFile(currentFile)) {
+                  actions.openEncryptedUnlockPrompt(currentFile.fileId);
+                }
+              }}
+            >
+              {t('encryptedPdfUnlock.unlockPrompt', 'Unlock PDF to continue')}
+            </Button>
+          </Stack>
         </Center>
       ) : (
         <>

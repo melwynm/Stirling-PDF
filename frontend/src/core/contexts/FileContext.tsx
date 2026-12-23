@@ -83,7 +83,7 @@ function FileContextInner({
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [isUnlocking, setIsUnlocking] = useState(false);
   const dismissedEncryptedFilesRef = useRef<Set<FileId>>(new Set());
-  const observedFileIdsRef = useRef<Set<FileId>>(new Set());
+  const promptedEncryptedIdsRef = useRef<Set<FileId>>(new Set());
 
   const enqueueEncryptedFiles = useCallback((fileIds: FileId[]) => {
     if (fileIds.length === 0) return;
@@ -102,24 +102,19 @@ function FileContextInner({
   }, [activeEncryptedFileId]);
 
   useEffect(() => {
-    const previousIds = observedFileIdsRef.current;
-    const nextIds = new Set<FileId>(state.files.ids);
-    const newEncryptedIds: FileId[] = [];
-
-    for (const id of state.files.ids) {
-      if (!previousIds.has(id)) {
-        const stub = state.files.byId[id];
-        if ((stub?.versionNumber ?? 1) <= 1 && stub?.processedFile?.isEncrypted) {
-          newEncryptedIds.push(id);
-        }
-      }
-    }
+    // A file restored from storage gets its encryption flag only after it was added, so remember
+    // the files that were prompted for, not the files that were seen
+    const encryptedIds = state.files.ids.filter(id => {
+      const stub = state.files.byId[id];
+      return (stub?.versionNumber ?? 1) <= 1 && stub?.processedFile?.isEncrypted;
+    });
+    const newEncryptedIds = encryptedIds.filter(id => !promptedEncryptedIdsRef.current.has(id));
 
     if (newEncryptedIds.length > 0) {
       enqueueEncryptedFiles(newEncryptedIds);
     }
 
-    observedFileIdsRef.current = nextIds;
+    promptedEncryptedIdsRef.current = new Set(encryptedIds);
   }, [state.files.ids, state.files.byId, enqueueEncryptedFiles]);
 
   useEffect(() => {
@@ -309,6 +304,60 @@ function FileContextInner({
     }
   }, [activeEncryptedFileId, unlockPassword, runAutomaticPasswordRemoval, t]);
 
+  // Try one password on every waiting file; files it does not fit stay in the queue
+  const handleUnlockAll = useCallback(async () => {
+    if (!activeEncryptedFileId) return;
+    const password = unlockPassword.trim();
+    if (!password) {
+      setUnlockError(t('encryptedPdfUnlock.required', 'Enter the password to continue.'));
+      return;
+    }
+
+    setIsUnlocking(true);
+    setUnlockError(null);
+
+    const allIds = [activeEncryptedFileId, ...encryptedQueue];
+    const failed: { id: FileId; name: string }[] = [];
+    for (const fileId of allIds) {
+      const name = stateRef.current.files.byId[fileId]?.name ?? fileId;
+      try {
+        await runAutomaticPasswordRemoval(fileId, password);
+        dismissedEncryptedFilesRef.current.delete(fileId);
+      } catch {
+        failed.push({ id: fileId, name });
+      }
+    }
+
+    const unlockedCount = allIds.length - failed.length;
+    if (unlockedCount > 0) {
+      alert({
+        alertType: 'success',
+        title: t('encryptedPdfUnlock.successTitle', 'Password removed'),
+        body: t('encryptedPdfUnlock.unlockAllSuccess', {
+          defaultValue: 'Unlocked {{count}} file(s).',
+          count: unlockedCount,
+        }),
+        expandable: false,
+        isPersistentPopup: false,
+      });
+    }
+
+    if (failed.length > 0) {
+      const message = t('encryptedPdfUnlock.unlockAllPartialFail', {
+        defaultValue: 'Could not unlock: {{names}}',
+        names: failed.map(({ name }) => name).join(', '),
+      });
+      setUnlockError(message);
+      if (failed[0].id !== activeEncryptedFileId) {
+        // The dialog moves to another file, which clears its error text
+        alert({ alertType: 'warning', title: message, expandable: false, isPersistentPopup: false });
+      }
+    }
+    setEncryptedQueue(failed.slice(1).map(({ id }) => id));
+    setActiveEncryptedFileId(failed[0]?.id ?? null);
+    setIsUnlocking(false);
+  }, [activeEncryptedFileId, encryptedQueue, unlockPassword, runAutomaticPasswordRemoval, t]);
+
   const undoConsumeFilesWrapper = useCallback(async (inputFiles: File[], inputStirlingFileStubs: StirlingFileStub[], outputFileIds: FileId[]): Promise<void> => {
     return undoConsumeFiles(inputFiles, inputStirlingFileStubs, outputFileIds, filesRef, dispatch, stateRef, lifecycleManager, indexedDB);
   }, [indexedDB, lifecycleManager]);
@@ -440,8 +489,10 @@ function FileContextInner({
           password={unlockPassword}
           errorMessage={unlockError}
           isProcessing={isUnlocking}
+          remainingCount={encryptedQueue.length}
           onPasswordChange={setUnlockPassword}
           onUnlock={handleUnlockSubmit}
+          onUnlockAll={handleUnlockAll}
           onSkip={handleUnlockSkip}
         />
       </FileActionsContext.Provider>

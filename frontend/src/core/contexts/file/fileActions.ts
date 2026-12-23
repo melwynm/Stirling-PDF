@@ -19,6 +19,7 @@ import { buildQuickKeySet } from '@app/contexts/file/fileSelectors';
 import { StirlingFile } from '@app/types/fileContext';
 import { fileStorage } from '@app/services/fileStorage';
 import { zipFileService } from '@app/services/zipFileService';
+import { FileAnalyzer } from '@app/services/fileAnalyzer';
 const DEBUG = process.env.NODE_ENV === 'development';
 const HYDRATION_CONCURRENCY = 2;
 let activeHydrations = 0;
@@ -358,6 +359,18 @@ export async function addFiles(
     // Create new filestub with minimal metadata; hydrate thumbnails/processedFile asynchronously
     const fileStub = createNewStirlingFileStub(file, fileId);
 
+    // Flag password-protected PDFs before dispatch, so that the viewer and the unlock prompt
+    // see it at once instead of after hydration
+    if (file.type.startsWith('application/pdf')) {
+      try {
+        if (await FileAnalyzer.isPDFUserPasswordProtected(file)) {
+          fileStub.processedFile = { totalPages: 0, pages: [], isEncrypted: true };
+        }
+      } catch (error) {
+        console.warn('[FileActions] Early encryption detection failed for', file.name, error);
+      }
+    }
+
     // Check for pending file path mapping from Tauri file dialog (desktop only)
     try {
       const { pendingFilePathMappings } = await import('@app/contexts/FileManagerContext');
@@ -405,6 +418,9 @@ export async function addFiles(
       if (targetFile.type.startsWith('application/pdf')) {
         processedFileMetadata = await generateProcessedFileMetadata(targetFile);
         thumbnail = processedFileMetadata?.thumbnailUrl;
+        if (fileStub.processedFile?.isEncrypted && processedFileMetadata) {
+          processedFileMetadata.isEncrypted = true;
+        }
       } else {
         try {
           const { generateThumbnailForFile } = await import('@app/utils/thumbnailUtils');
@@ -737,6 +753,20 @@ export async function addStirlingFileStubs(
         const stirlingFile = await fileStorage.getStirlingFile(fileId);
         if (!stirlingFile) {
           return;
+        }
+
+        // Storage keeps no encryption flag, so check again before the viewer can open the file
+        if (stirlingFile.type.startsWith('application/pdf')) {
+          try {
+            if (await FileAnalyzer.isPDFUserPasswordProtected(stirlingFile)) {
+              dispatch({
+                type: 'UPDATE_FILE_RECORD',
+                payload: { id: fileId, updates: { processedFile: { totalPages: 0, pages: [], isEncrypted: true } } }
+              });
+            }
+          } catch (error) {
+            console.warn('[FileActions] Encryption detection failed for', stirlingFile.name, error);
+          }
         }
 
         // Store the loaded file in filesRef

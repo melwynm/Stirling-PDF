@@ -3065,9 +3065,10 @@ successTitle = "Password removed"
 title = "Remove password to continue"
 unlock = "Unlock & Continue"
 unlockAll = "Use for all ({{count}})"
-unlockAllPartialFail = "Wrong password for: {{names}}"
+unlockAllPartialFail = "Could not unlock: {{names}}"
 unlockAllSuccess = "Unlocked {{count}} file(s)."
 unlockPrompt = "Unlock PDF to continue"
+viewerMessage = "This PDF is password-protected"
 
 [encryptedPdfUnlock.password]
 label = "PDF password"
