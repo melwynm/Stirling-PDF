@@ -40,8 +40,18 @@ final class H2BackupScriptValidator {
 
     private static final Set<String> FORBIDDEN_KEYWORDS =
             Set.of(
-                    "ALIAS", "TRIGGER", "AGGREGATE", "LINKED", "ENGINE", "SELECT", "CALL",
-                    "EXECUTE", "RUNSCRIPT", "SCRIPT", "BACKUP", "SHUTDOWN");
+                    "ALIAS",
+                    "TRIGGER",
+                    "AGGREGATE",
+                    "LINKED",
+                    "ENGINE",
+                    "SELECT",
+                    "CALL",
+                    "EXECUTE",
+                    "RUNSCRIPT",
+                    "SCRIPT",
+                    "BACKUP",
+                    "SHUTDOWN");
 
     // Checked in quoted form too: "FILE_READ"(...) calls the same function.
     private static final Set<String> FORBIDDEN_FUNCTIONS =
@@ -90,8 +100,7 @@ final class H2BackupScriptValidator {
                     i++;
                 }
                 statement.add(
-                        new Token(
-                                Kind.WORD, script.substring(start, i).toUpperCase(Locale.ROOT)));
+                        new Token(Kind.WORD, script.substring(start, i).toUpperCase(Locale.ROOT)));
             } else if ("(),.+-*:<>=".indexOf(c) >= 0
                     || (c == '&' && script.startsWith("'", i + 1))) {
                 // The & is allowed for U&'..' text only: U&".." could spell a forbidden name in

@@ -407,7 +407,8 @@ public class AuthController {
         }
     }
 
-    @PreAuthorize("isAuthenticated() && !hasAuthority('ROLE_DEMO_USER')")
+    @PreAuthorize(
+            "isAuthenticated() && !hasAnyAuthority('ROLE_DEMO_USER', 'STIRLING-PDF-BACKEND-API-USER')")
     @GetMapping("/mfa/setup")
     public ResponseEntity<?> setupMfa(Authentication authentication) {
         if (authentication == null || !authentication.isAuthenticated()) {
@@ -443,7 +444,8 @@ public class AuthController {
         }
     }
 
-    @PreAuthorize("isAuthenticated() && !hasAuthority('ROLE_DEMO_USER')")
+    @PreAuthorize(
+            "isAuthenticated() && !hasAnyAuthority('ROLE_DEMO_USER', 'STIRLING-PDF-BACKEND-API-USER')")
     @PostMapping("/mfa/enable")
     public ResponseEntity<?> enableMfa(
             @RequestBody MfaCodeRequest request, Authentication authentication) {
@@ -495,7 +497,8 @@ public class AuthController {
         }
     }
 
-    @PreAuthorize("isAuthenticated() && !hasAuthority('ROLE_DEMO_USER')")
+    @PreAuthorize(
+            "isAuthenticated() && !hasAnyAuthority('ROLE_DEMO_USER', 'STIRLING-PDF-BACKEND-API-USER')")
     @PostMapping("/mfa/disable")
     public ResponseEntity<?> disableMfa(
             @RequestBody MfaCodeRequest request, Authentication authentication) {
@@ -550,7 +553,8 @@ public class AuthController {
         }
     }
 
-    @PreAuthorize("isAuthenticated() && !hasAuthority('ROLE_DEMO_USER')")
+    @PreAuthorize(
+            "isAuthenticated() && !hasAnyAuthority('ROLE_DEMO_USER', 'STIRLING-PDF-BACKEND-API-USER')")
     @PostMapping("/mfa/setup/cancel")
     public ResponseEntity<?> cancelMfaSetup(Authentication authentication) {
         if (authentication == null || !authentication.isAuthenticated()) {

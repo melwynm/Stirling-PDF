@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import stirling.software.proprietary.security.model.InviteToken;
 
@@ -26,6 +27,25 @@ public interface InviteTokenRepository extends JpaRepository<InviteToken, Long> 
     @Modifying
     @Query("DELETE FROM InviteToken it WHERE it.expiresAt < :now")
     void deleteExpiredTokens(@Param("now") LocalDateTime now);
+
+    /**
+     * Marks an invite as used, only if nobody used it before. Two requests with the same link can
+     * arrive together; the database lets exactly one of them change the row.
+     *
+     * @return 1 when this call took the invite, 0 when it was already used
+     */
+    @Transactional
+    @Modifying
+    @Query(
+            "UPDATE InviteToken it SET it.used = true, it.usedAt = :now"
+                    + " WHERE it.id = :id AND it.used = false")
+    int claim(@Param("id") Long id, @Param("now") LocalDateTime now);
+
+    /** Makes a claimed invite usable again after the account could not be created. */
+    @Transactional
+    @Modifying
+    @Query("UPDATE InviteToken it SET it.used = false, it.usedAt = null WHERE it.id = :id")
+    int release(@Param("id") Long id);
 
     @Query("SELECT COUNT(it) FROM InviteToken it WHERE it.used = false AND it.expiresAt > :now")
     long countActiveInvites(@Param("now") LocalDateTime now);
