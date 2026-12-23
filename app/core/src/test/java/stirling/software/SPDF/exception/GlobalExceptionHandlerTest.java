@@ -83,4 +83,19 @@ class GlobalExceptionHandlerTest {
         assertEquals(7L, coded.getBody().getProperties().get("currentWorkflowRevision"));
         assertEquals(HttpStatus.CONFLICT.value(), coded.getBody().getStatus());
     }
+
+    @Test
+    void handleNoResource_returnsNotFound() {
+        when(request.getRequestURI()).thenReturn("/api/v1/general/nope");
+
+        ResponseEntity<ProblemDetail> response =
+                handler.handleNoResource(
+                        new org.springframework.web.servlet.resource.NoResourceFoundException(
+                                org.springframework.http.HttpMethod.POST,
+                                "/api/v1/general/nope",
+                                "api/v1/general/nope"),
+                        request);
+
+        assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode());
+    }
 }

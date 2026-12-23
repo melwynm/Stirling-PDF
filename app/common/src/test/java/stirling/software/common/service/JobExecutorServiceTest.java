@@ -3,6 +3,8 @@ package stirling.software.common.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -27,7 +29,10 @@ import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -251,5 +256,39 @@ class JobExecutorServiceTest {
         } catch (Exception e) {
             assertInstanceOf(TimeoutException.class, e.getCause());
         }
+    }
+
+    @Test
+    void shouldStoreStreamedResultOfAsyncJob() throws Exception {
+        StreamingResponseBody body = output -> output.write(1);
+        when(fileStorage.storeResponseBody(body)).thenReturn(new FileStorage.StoredFile("id", 1));
+        ResponseEntity<StreamingResponseBody> result =
+                ResponseEntity.ok()
+                        .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                        .header("Content-Disposition", "attachment; filename=\"pages.zip\"")
+                        .body(body);
+
+        jobExecutorService.runJobGeneric(true, () -> result);
+
+        verify(taskManager, timeout(2000))
+                .setFileResult(
+                        anyString(), eq("id"), eq("pages.zip"), eq("application/octet-stream"));
+        verify(taskManager, timeout(2000)).setComplete(anyString());
+    }
+
+    @Test
+    void shouldKeepStatusChosenByTheJob() {
+        ResponseStatusException error =
+                new ResponseStatusException(HttpStatus.BAD_REQUEST, "Step failed");
+        Supplier<Object> work =
+                () -> {
+                    throw error;
+                };
+
+        assertSame(
+                error,
+                assertThrows(
+                        ResponseStatusException.class,
+                        () -> jobExecutorService.runJobGeneric(false, work)));
     }
 }

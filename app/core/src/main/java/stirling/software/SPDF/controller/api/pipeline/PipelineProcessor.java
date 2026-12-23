@@ -22,8 +22,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RequestCallback;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 import io.github.pixee.security.Filenames;
 import io.github.pixee.security.ZipSecurity;
@@ -42,9 +44,15 @@ import stirling.software.common.service.UserServiceInterface;
 import stirling.software.common.util.TempFile;
 import stirling.software.common.util.TempFileManager;
 
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
 @Service
 @Slf4j
 public class PipelineProcessor {
+
+    private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
 
     private final ApiDocService apiDocService;
 
@@ -170,7 +178,7 @@ public class PipelineProcessor {
                                     body.add(entry.getKey(), entry.getValue());
                                 }
                             }
-                            ResponseEntity<Resource> response = sendWebRequest(url, body);
+                            ResponseEntity<Resource> response = runOperation(operation, url, body);
                             // If the operation is filter and the response body is null or empty,
                             // skip
                             // this
@@ -252,7 +260,7 @@ public class PipelineProcessor {
                             body.add(entry.getKey(), entry.getValue());
                         }
                     }
-                    ResponseEntity<Resource> response = sendWebRequest(url, body);
+                    ResponseEntity<Resource> response = runOperation(operation, url, body);
                     if (response.getBody() instanceof TempFileResource tempFileResource) {
                         result.addTempFile(tempFileResource.getTempFile());
                     }
@@ -295,16 +303,48 @@ public class PipelineProcessor {
                     hasErrors = true;
                 }
             }
-            logPrintStream.close();
             outputFiles = newOutputFiles;
         }
+        logPrintStream.close();
         if (hasErrors) {
             log.error("Errors occurred during processing. Log: {}", logStream.toString());
         }
         result.setHasErrors(hasErrors);
+        result.setErrorLog(logStream.toString().trim());
         result.setFiltersApplied(filtersApplied);
         result.setOutputFiles(outputFiles);
         return result;
+    }
+
+    /** Runs one operation, and names it in the error when the operation is refused or fails. */
+    private ResponseEntity<Resource> runOperation(
+            String operation, String url, MultiValueMap<String, Object> body) {
+        try {
+            return sendWebRequest(url, body);
+        } catch (RestClientResponseException e) {
+            HttpStatus status =
+                    e.getStatusCode().is4xxClientError()
+                            ? HttpStatus.BAD_REQUEST
+                            : HttpStatus.INTERNAL_SERVER_ERROR;
+            throw new ResponseStatusException(
+                    status, "Pipeline operation " + operation + " failed: " + errorReason(e), e);
+        }
+    }
+
+    private String errorReason(RestClientResponseException e) {
+        String body = e.getResponseBodyAsString();
+        try {
+            JsonNode error = JSON_MAPPER.readTree(body);
+            for (String field : List.of("detail", "message", "error")) {
+                JsonNode reason = error.path(field);
+                if (reason.isString() && !reason.stringValue().isBlank()) {
+                    return reason.stringValue();
+                }
+            }
+        } catch (JacksonException ignored) {
+            log.debug("Operation error is not JSON: {}", body);
+        }
+        return body.isBlank() ? "HTTP " + e.getStatusCode().value() : body;
     }
 
     /* package */ ResponseEntity<Resource> sendWebRequest(

@@ -656,18 +656,21 @@ class BookletPdfArgs(McpArgsModel):
 
 
 class SignaturePositionArgs(McpArgsModel):
-    x: float = Field(ge=0)
-    y: float = Field(ge=0)
-    width: float = Field(gt=0)
-    height: float = Field(gt=0)
+    x: float = Field(ge=0, description="Points from the left edge of the page to the signature box.")
+    y: float = Field(ge=0, description="Points from the bottom edge of the page to the signature box.")
+    width: float = Field(gt=0, description="Signature box width in points.")
+    height: float = Field(gt=0, description="Signature box height in points.")
     page: int = Field(ge=0, description="Zero-based page index used by the add-signature endpoint.")
 
 
 class SignPdfArgs(McpArgsModel):
     pdf_path: str = Field(description="Absolute or workspace-relative path to a local PDF.")
     signature_type: str = Field(default="text", description="text, image, or canvas.")
-    signature_data: str | None = Field(default=None, description="Base64/data payload for image or canvas signatures.")
-    signature_position: SignaturePositionArgs | None = None
+    signature_data: str | None = Field(default=None, description="PNG or JPEG image as base64 or a data URL.")
+    signature_position: SignaturePositionArgs | None = Field(
+        default=None,
+        description="Where to draw the signature. Defaults to the bottom right of the last page.",
+    )
     reason: str | None = None
     location: str | None = None
     signer_name: str | None = Field(default=None, description="Required for text signatures.")
@@ -1270,7 +1273,46 @@ class MultipartEndpointExecutor:
         request = urllib.request.Request(_java_backend_url(endpoint), headers=headers, method="GET")
         try:
             with urllib.request.urlopen(request, timeout=_java_request_timeout_seconds()) as response:
-                return self._handle_response(response, endpoint, output_path, request_id)
+                result = self._handle_response(response, endpoint, output_path, request_id)
+        except urllib.error.HTTPError as exc:
+            raise self._backend_http_error(exc, endpoint, request_id) from exc
+        except urllib.error.URLError as exc:
+            raise self._backend_url_error(exc) from exc
+        return self._save_job_files(job_id, result, output_path)
+
+    def _save_job_files(
+        self, job_id: str, result: dict[str, JsonValue], output_path: str | None
+    ) -> dict[str, JsonValue]:
+        """Download each file of a job that produced several; the backend lists only their ids."""
+        listing = result.get("resultJson")
+        if not isinstance(listing, dict) or listing.get("hasMultipleFiles") is not True:
+            return result
+        files = listing.get("files")
+        if not isinstance(files, list):
+            return result
+        requested = Path(output_path) if output_path else Path(f"job-{Path(job_id).name}")
+        directory = requested.with_suffix("")
+        saved_files: JsonArray = []
+        used_names: set[str] = set()
+        for index, item in enumerate(files, start=1):
+            if not isinstance(item, dict) or not isinstance(item.get("fileId"), str):
+                raise McpToolError(f"Job {job_id} returned a result file without an id.")
+            name = Path(str(item.get("fileName") or "").replace("\\", "/")).name or f"file-{index}"
+            if name in used_names:
+                name = f"{index}-{name}"
+            used_names.add(name)
+            saved_files.append(self._download_job_file(str(item["fileId"]), str(directory / name)))
+        return {**result, "savedFiles": saved_files}
+
+    def _download_job_file(self, file_id: str, output_path: str) -> dict[str, JsonValue]:
+        endpoint = f"/api/v1/general/files/{urllib.parse.quote(file_id, safe='')}"
+        request_id = f"mcp-{uuid.uuid4().hex}"
+        headers = _java_backend_headers()
+        headers["X-Stirling-MCP-Request-ID"] = request_id
+        request = urllib.request.Request(_java_backend_url(endpoint), headers=headers, method="GET")
+        try:
+            with urllib.request.urlopen(request, timeout=_java_request_timeout_seconds()) as response:
+                return self._save_response(response, endpoint, output_path, request_id)
         except urllib.error.HTTPError as exc:
             raise self._backend_http_error(exc, endpoint, request_id) from exc
         except urllib.error.URLError as exc:
@@ -1321,7 +1363,12 @@ class MultipartEndpointExecutor:
                 "contentType": content_type,
                 "resultJson": _normalize_json_value(parsed),
             }
+        return self._save_response(response, endpoint, output_path, request_id)
 
+    def _save_response(
+        self, response: Any, endpoint: str, output_path: str | None, request_id: str
+    ) -> dict[str, JsonValue]:
+        content_type = response.headers.get("Content-Type", "application/octet-stream")
         destination = self._resolve_output_path(output_path, response.headers, content_type)
         destination.parent.mkdir(parents=True, exist_ok=True)
         size_bytes = 0
@@ -1340,7 +1387,7 @@ class MultipartEndpointExecutor:
     def _backend_http_error(self, exc: urllib.error.HTTPError, endpoint: str, request_id: str) -> McpToolError:
         detail = exc.read().decode("utf-8", errors="replace") if exc.fp else ""
         parsed = self._parse_backend_error_detail(detail)
-        message = parsed.get("message") or parsed.get("error") or detail or str(exc.reason)
+        message = parsed.get("detail") or parsed.get("message") or parsed.get("error") or detail or str(exc.reason)
         suggestion = self._backend_http_suggestion(exc.code, endpoint, message)
         return McpToolError(
             f"Backend HTTP {exc.code} for {endpoint} (requestId={request_id}): {message}. Suggested fix: {suggestion}"
@@ -1356,7 +1403,7 @@ class MultipartEndpointExecutor:
         if not isinstance(parsed, dict):
             return {"message": detail.strip()}
         result: dict[str, str] = {}
-        for key in ("error", "message", "path"):
+        for key in ("detail", "error", "message", "path"):
             value = parsed.get(key)
             if isinstance(value, str):
                 result[key] = value

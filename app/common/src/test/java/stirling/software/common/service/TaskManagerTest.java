@@ -3,8 +3,11 @@ package stirling.software.common.service;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.time.LocalDateTime;
 import java.util.Map;
+import java.util.zip.ZipOutputStream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -68,6 +71,22 @@ class TaskManagerTest {
         assertTrue(result.isComplete());
         assertEquals(resultObject, result.getResult());
         assertNotNull(result.getCompletedAt());
+    }
+
+    @Test
+    void emptyZipStaysDownloadable() throws Exception {
+        ByteArrayOutputStream zip = new ByteArrayOutputStream();
+        new ZipOutputStream(zip).close();
+        when(fileStorage.retrieveInputStream("zip-id"))
+                .thenReturn(new ByteArrayInputStream(zip.toByteArray()));
+        when(fileStorage.getFileSize("zip-id")).thenReturn((long) zip.size());
+        taskManager.createTask("empty-zip-job");
+
+        taskManager.setFileResult("empty-zip-job", "zip-id", "images.zip", "application/zip");
+
+        JobResult result = taskManager.getJobResult("empty-zip-job");
+        assertEquals("zip-id", result.getAllResultFiles().get(0).getFileId());
+        verify(fileStorage, never()).deleteFile("zip-id");
     }
 
     @Test

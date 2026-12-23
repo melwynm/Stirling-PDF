@@ -16,6 +16,7 @@ public class PipelineResult implements AutoCloseable {
     private List<Resource> outputFiles;
     private boolean hasErrors;
     private boolean filtersApplied;
+    private String errorLog = "";
     private List<TempFile> tempFiles = new ArrayList<>();
 
     public void addTempFile(TempFile tempFile) {
