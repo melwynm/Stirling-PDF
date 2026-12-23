@@ -215,10 +215,17 @@ public class ApplicationProperties {
         private Jwt jwt = new Jwt();
         private Validation validation = new Validation();
         private Signing signing = new Signing();
+        private Timestamp timestamp = new Timestamp();
         private String xFrameOptions = "DENY";
 
         public Boolean isAltLogin() {
             return saml2.getEnabled() || oauth2.getEnabled();
+        }
+
+        @Data
+        public static class Timestamp {
+            private String defaultTsaUrl = "http://timestamp.digicert.com";
+            private List<String> customTsaUrls = new ArrayList<>();
         }
 
         public enum LoginMethods {

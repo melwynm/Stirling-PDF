@@ -52,6 +52,9 @@ export interface AppConfig {
   googleDriveClientId?: string;
   googleDriveApiKey?: string;
   googleDriveAppId?: string;
+  timestampTsaPresets?: { label: string; url: string }[];
+  timestampDefaultTsaUrl?: string;
+  timestampCustomTsaUrls?: string[];
 }
 
 export type AppConfigBootstrapMode = 'blocking' | 'non-blocking';

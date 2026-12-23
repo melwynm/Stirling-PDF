@@ -21,6 +21,7 @@
 /file-to-pdf
 /flatten
 /get-info-on-pdf
+/check-accessibility
 /html-to-pdf
 /img-to-pdf
 /licenses
@@ -51,6 +52,7 @@
 /repair
 /replace-and-invert-color-pdf
 /rotate-pdf
+/auto-rotate-pdf
 /sanitize-pdf
 /scale-pages
 /show-javascript
@@ -61,5 +63,6 @@
 /split-pdfs
 /stamp
 /validate-signature
+/timestamp-pdf
 /view-pdf
 /swagger-ui/index.html
