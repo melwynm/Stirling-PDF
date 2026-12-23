@@ -1,6 +1,6 @@
 // frontend/src/services/httpErrorHandler.ts
 import { alert } from '@app/components/toast';
-import { broadcastErroredFiles, extractErrorFileIds, normalizeAxiosErrorData } from '@app/services/errorUtils';
+import { broadcastErroredFiles, extractErrorFileIds, extractProblemDetail, normalizeAxiosErrorData } from '@app/services/errorUtils';
 import { showSpecialErrorToast } from '@app/services/specialErrorToasts';
 import { handleSaaSError } from '@app/services/saasErrorInterceptor';
 import { clampText, extractAxiosErrorMessage } from '@app/services/httpErrorUtils';
@@ -105,7 +105,9 @@ export async function handleHttpError(error: any): Promise<boolean> {
 
   const handled = showSpecialErrorToast(rawString, { status });
   if (!handled) {
-    const displayBody = clampText(body);
+    // Tools ask for a blob, so the server's explanation is only readable once normalized
+    const detail = status === 422 ? undefined : extractProblemDetail(normalized);
+    const displayBody = clampText(detail ?? body);
     alert({ alertType: 'error', title, body: displayBody, expandable: true, isPersistentPopup: false });
   }
 

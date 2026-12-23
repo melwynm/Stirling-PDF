@@ -17,6 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 import stirling.software.SPDF.config.EndpointConfiguration;
 import stirling.software.SPDF.config.EndpointConfiguration.EndpointAvailability;
 import stirling.software.SPDF.config.InitialSetup;
+import stirling.software.SPDF.controller.api.security.TimestampController;
 import stirling.software.common.annotations.api.ConfigApi;
 import stirling.software.common.configuration.AppConfig;
 import stirling.software.common.model.ApplicationProperties;
@@ -272,6 +273,13 @@ public class ConfigController {
             }
             configData.put("managedSignerProviders", managedSignerProviders);
             configData.put("kmsSigningEnabled", !managedSignerProviders.isEmpty());
+
+            // Document timestamp settings
+            ApplicationProperties.Security.Timestamp timestamp =
+                    applicationProperties.getSecurity().getTimestamp();
+            configData.put("timestampTsaPresets", TimestampController.TSA_PRESETS);
+            configData.put("timestampDefaultTsaUrl", timestamp.getDefaultTsaUrl());
+            configData.put("timestampCustomTsaUrls", timestamp.getCustomTsaUrls());
 
             // Legal settings
             configData.put(

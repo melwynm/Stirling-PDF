@@ -4,7 +4,7 @@
 
 import { Stack, Select, TextInput, NumberInput } from "@mantine/core";
 import { useTranslation } from "react-i18next";
-import { AddPageNumbersParameters } from "@app/components/tools/addPageNumbers/useAddPageNumbersParameters";
+import { AddPageNumbersParameters, MAX_ZERO_PAD } from "@app/components/tools/addPageNumbers/useAddPageNumbersParameters";
 import { Tooltip } from "@app/components/shared/Tooltip";
 import { Z_INDEX_AUTOMATE_DROPDOWN } from "@app/styles/zIndex";
 
@@ -20,6 +20,7 @@ const AddPageNumbersAppearanceSettings = ({
   disabled = false
 }: AddPageNumbersAppearanceSettingsProps) => {
   const { t } = useTranslation();
+  const bates = parameters.numberingStyle === 'bates';
 
   return (
     <Stack gap="md">
@@ -49,15 +50,19 @@ const AddPageNumbersAppearanceSettings = ({
         />
       </Tooltip>
 
-      <Tooltip content={t('addPageNumbers.zeroPadTooltip', 'Zero-pad (Bates Stamp) page numbers to this width (e.g. 3 => 001). Set 0 to disable.')}>
-        <NumberInput
-          label={t('addPageNumbers.zeroPad', 'Zero-pad Width (Bates Stamping)')}
-          value={parameters.zeroPad}
-          onChange={(v) => onParameterChange('zeroPad', typeof v === 'number' ? v : 0)}
-          min={0}
-          disabled={disabled}
-        />
-      </Tooltip>
+      {!bates && (
+        <Tooltip content={t('addPageNumbers.zeroPadTooltip', 'Zero-pad (Bates Stamp) page numbers to this width (e.g. 3 => 001). Set 0 to disable.')}>
+          <NumberInput
+            label={t('addPageNumbers.zeroPad', 'Zero-pad Width (Bates Stamping)')}
+            value={parameters.zeroPad}
+            onChange={(v) => onParameterChange('zeroPad', typeof v === 'number' ? v : 0)}
+            min={0}
+              max={MAX_ZERO_PAD}
+              allowDecimal={false}
+            disabled={disabled}
+          />
+        </Tooltip>
+      )}
 
       <Tooltip content={t('fontTypeTooltip', 'Font family for the page numbers. Choose based on your document style.')}>
         <Select
@@ -74,15 +79,17 @@ const AddPageNumbersAppearanceSettings = ({
         />
       </Tooltip>
 
-      <Tooltip content={t('customTextTooltip', 'Optional custom format for page numbers. Use {n} as placeholder for the number. Example: "Page {n}" will show "Page 1", "Page 2", etc.')}>
-        <TextInput
-          label={t('addPageNumbers.selectText.6', 'Custom Text Format')}
-          value={parameters.customText || ''}
-          onChange={(e) => onParameterChange('customText', e.currentTarget.value)}
-          placeholder={t('addPageNumbers.customNumberDesc', 'e.g., "Page {n}" or leave blank for just numbers')}
-          disabled={disabled}
-        />
-      </Tooltip>
+      {!bates && (
+        <Tooltip content={t('customTextTooltip', 'Optional custom format for page numbers. Use {n} as placeholder for the number. Example: "Page {n}" will show "Page 1", "Page 2", etc.')}>
+          <TextInput
+            label={t('addPageNumbers.selectText.6', 'Custom Text Format')}
+            value={parameters.customText || ''}
+            onChange={(e) => onParameterChange('customText', e.currentTarget.value)}
+            placeholder={t('addPageNumbers.customNumberDesc', 'e.g., "Page {n}" or leave blank for just numbers')}
+            disabled={disabled}
+          />
+        </Tooltip>
+      )}
     </Stack>
   );
 };

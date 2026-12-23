@@ -5,6 +5,7 @@
 /api/v1/filter/filter-contains-text
 /api/v1/filter/filter-contains-image
 /api/v1/security/validate-signature
+/api/v1/security/timestamp-pdf
 /api/v1/security/sanitize-pdf
 /api/v1/security/remove-password
 /api/v1/security/remove-cert-sign
@@ -27,6 +28,9 @@
 /api/v1/misc/compress-pdf
 /api/v1/misc/auto-split-pdf
 /api/v1/misc/auto-rename
+/api/v1/misc/auto-rotate-pdf
+/api/v1/misc/check-accessibility
+/api/v1/misc/fix-accessibility
 /api/v1/misc/add-stamp
 /api/v1/misc/add-page-numbers
 /api/v1/misc/add-image
