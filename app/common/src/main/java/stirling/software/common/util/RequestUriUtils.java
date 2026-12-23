@@ -1,6 +1,15 @@
 package stirling.software.common.util;
 
+import java.nio.charset.StandardCharsets;
+import java.util.regex.Pattern;
+
+import org.springframework.web.util.UriUtils;
+
 public class RequestUriUtils {
+
+    // The phone's two mobile-scanner calls, matched exactly so only a bare session id passes
+    private static final Pattern MOBILE_SCANNER_PHONE_PATTERN =
+            Pattern.compile("^/api/v1/mobile-scanner/(validate-session|upload)/[A-Za-z0-9-]+$");
 
     public static boolean isStaticResource(String requestURI) {
         return isStaticResource("", requestURI);
@@ -179,11 +188,19 @@ public class RequestUriUtils {
                 || trimmedUri.startsWith("/healthz")
                 || trimmedUri.startsWith("/liveness")
                 || trimmedUri.startsWith("/readiness")
-                || trimmedUri.startsWith(
-                        "/api/v1/mobile-scanner/") // Mobile scanner endpoints (no auth)
+                // The phone that scans the QR code has no credentials
+                || MOBILE_SCANNER_PHONE_PATTERN.matcher(trimmedUri).matches()
                 || trimmedUri.startsWith(
                         "/api/v1/security/e-sign/recipients/") // Token-scoped signer endpoints
                 || trimmedUri.startsWith("/v1/api-docs");
+    }
+
+    /** The decoded request path without the context path. */
+    public static String normalizeUri(String contextPath, String requestURI) {
+        String decodedUri = UriUtils.decode(requestURI, StandardCharsets.UTF_8);
+        String decodedContextPath =
+                contextPath == null ? "" : UriUtils.decode(contextPath, StandardCharsets.UTF_8);
+        return stripContextPath(decodedContextPath, decodedUri);
     }
 
     private static String stripContextPath(String contextPath, String requestURI) {

@@ -1,0 +1,42 @@
+package stirling.software.common.util;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+class RequestUriUtilsTest {
+
+    @ParameterizedTest
+    @ValueSource(strings = {"validate-session/abc-123", "upload/abc-123"})
+    void phoneScannerCallsNeedNoLogin(String path) {
+        assertTrue(RequestUriUtils.isPublicAuthEndpoint("/api/v1/mobile-scanner/" + path, ""));
+        assertTrue(
+                RequestUriUtils.isPublicAuthEndpoint("/pdf/api/v1/mobile-scanner/" + path, "/pdf"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "create-session/abc",
+                "files/abc",
+                "download/abc/scan.jpg",
+                "session/abc",
+                "upload/",
+                "upload/abc/../../files/abc",
+                "upload/abc;x=1"
+            })
+    void otherScannerCallsNeedLogin(String path) {
+        assertFalse(RequestUriUtils.isPublicAuthEndpoint("/api/v1/mobile-scanner/" + path, ""));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"/pdf,/pdf/a%2Db,/a-b", "'',/a/b,/a/b"})
+    void normalizeUriDecodesAndDropsTheContextPath(
+            String contextPath, String uri, String expected) {
+        assertEquals(expected, RequestUriUtils.normalizeUri(contextPath, uri));
+    }
+}
