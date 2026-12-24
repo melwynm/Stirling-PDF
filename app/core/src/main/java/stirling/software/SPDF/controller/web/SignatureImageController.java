@@ -11,8 +11,12 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+
 import lombok.extern.slf4j.Slf4j;
 
+import stirling.software.SPDF.config.swagger.FileResponse;
 import stirling.software.SPDF.service.SharedSignatureService;
 import stirling.software.common.service.PersonalSignatureServiceInterface;
 import stirling.software.common.service.UserServiceInterface;
@@ -47,7 +51,17 @@ public class SignatureImageController {
      * community: tries shared only
      */
     @GetMapping("/signatures/{fileName}")
-    public ResponseEntity<byte[]> getSignature(@PathVariable(name = "fileName") String fileName) {
+    @FileResponse(
+            value = {"image/png", "image/jpeg"},
+            description = "The signature image")
+    @Operation(
+            summary = "Get a saved signature image",
+            description =
+                    "Returns a saved signature image. A signed-in user's own images are searched first, then the shared ones.")
+    public ResponseEntity<byte[]> getSignature(
+            @Parameter(description = "The file name of the saved signature image")
+                    @PathVariable(name = "fileName")
+                    String fileName) {
         try {
             byte[] imageBytes = null;
 

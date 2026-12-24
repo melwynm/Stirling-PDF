@@ -13,6 +13,7 @@ import io.swagger.v3.oas.annotations.Operation;
 
 import lombok.RequiredArgsConstructor;
 
+import stirling.software.SPDF.config.swagger.FileResponse;
 import stirling.software.SPDF.model.api.converters.PdfToPresentationRequest;
 import stirling.software.SPDF.model.api.converters.PdfToTextOrRTFRequest;
 import stirling.software.SPDF.model.api.converters.PdfToWordRequest;
@@ -35,6 +36,9 @@ public class ConvertPDFToOffice {
     private final RuntimePathConfig runtimePathConfig;
 
     @AutoJobPostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, value = "/pdf/presentation")
+    @FileResponse(
+            description =
+                    "The presentation in the chosen format, or a ZIP archive when the conversion produces several files")
     @Operation(
             summary = "Convert PDF to Presentation format",
             description =
@@ -50,6 +54,10 @@ public class ConvertPDFToOffice {
     }
 
     @AutoJobPostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, value = "/pdf/text")
+    @FileResponse(
+            value = {"text/plain", "application/octet-stream"},
+            description =
+                    "The text of the PDF as text/plain, or the RTF file as application/octet-stream")
     @Operation(
             summary = "Convert PDF to Text or RTF format",
             description =
@@ -76,6 +84,9 @@ public class ConvertPDFToOffice {
     }
 
     @AutoJobPostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, value = "/pdf/word")
+    @FileResponse(
+            description =
+                    "The document in the chosen format, or a ZIP archive when the conversion produces several files")
     @Operation(
             summary = "Convert PDF to Word document",
             description =
@@ -90,6 +101,9 @@ public class ConvertPDFToOffice {
     }
 
     @AutoJobPostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, value = "/pdf/xml")
+    @FileResponse(
+            description =
+                    "The XML file, or a ZIP archive when the conversion produces several files")
     @Operation(
             summary = "Convert PDF to XML",
             description =

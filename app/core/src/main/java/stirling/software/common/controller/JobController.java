@@ -15,6 +15,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -22,6 +26,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+import stirling.software.SPDF.config.swagger.FileResponse;
+import stirling.software.SPDF.config.swagger.JobResponses;
 import stirling.software.common.model.job.JobResult;
 import stirling.software.common.model.job.ResultFile;
 import stirling.software.common.service.FileStorage;
@@ -53,8 +59,21 @@ public class JobController {
      * @return The job result
      */
     @GetMapping("/job/{jobId}")
-    @Operation(summary = "Get job status")
-    public ResponseEntity<?> getJobStatus(@PathVariable("jobId") String jobId) {
+    @ApiResponse(
+            responseCode = "200",
+            description = "The job status",
+            content =
+                    @Content(
+                            mediaType = "application/json",
+                            schema = @Schema(implementation = JobResult.class)))
+    @Operation(
+            summary = "Get job status",
+            description =
+                    "Tells whether a background job is complete, and lists its result files. While the job waits in the queue, the answer holds the same data under jobResult, and its position under queueInfo.")
+    public ResponseEntity<?> getJobStatus(
+            @Parameter(description = "The job ID that a call with async=true returned")
+                    @PathVariable("jobId")
+                    String jobId) {
         // Validate job ownership
         if (!validateJobAccess(jobId)) {
             log.warn("Unauthorized attempt to access job status: {}", jobId);
@@ -89,8 +108,31 @@ public class JobController {
      * @return The job result
      */
     @GetMapping("/job/{jobId}/result")
-    @Operation(summary = "Get job result")
-    public ResponseEntity<?> getJobResult(@PathVariable("jobId") String jobId) {
+    @ApiResponse(
+            responseCode = "200",
+            description =
+                    "The result file, or JSON when there are several files or the result is not a file",
+            content = {
+                @Content(
+                        mediaType = "application/octet-stream",
+                        schema =
+                                @Schema(
+                                        type = "string",
+                                        format = "binary",
+                                        description =
+                                                "The result file, sent with its own content type")),
+                @Content(
+                        mediaType = "application/json",
+                        schema = @Schema(implementation = JobResponses.JobFileList.class))
+            })
+    @Operation(
+            summary = "Get job result",
+            description =
+                    "Returns the outcome of a completed background job. A single result file is downloaded directly. Several files are listed as JSON, to download one by one. Answers 400 while the job is running or if it failed.")
+    public ResponseEntity<?> getJobResult(
+            @Parameter(description = "The job ID that a call with async=true returned")
+                    @PathVariable("jobId")
+                    String jobId) {
         // Validate job ownership
         if (!validateJobAccess(jobId)) {
             log.warn("Unauthorized attempt to access job result: {}", jobId);
@@ -159,8 +201,21 @@ public class JobController {
      * @return Response indicating whether the job was cancelled
      */
     @DeleteMapping("/job/{jobId}")
-    @Operation(summary = "Cancel a job")
-    public ResponseEntity<?> cancelJob(@PathVariable("jobId") String jobId) {
+    @ApiResponse(
+            responseCode = "200",
+            description = "The job was cancelled",
+            content =
+                    @Content(
+                            mediaType = "application/json",
+                            schema = @Schema(implementation = JobResponses.JobCancellation.class)))
+    @Operation(
+            summary = "Cancel a job",
+            description =
+                    "Cancels a job that is queued or running. Answers 400 if the job is already complete.")
+    public ResponseEntity<?> cancelJob(
+            @Parameter(description = "The job ID that a call with async=true returned")
+                    @PathVariable("jobId")
+                    String jobId) {
         log.debug("Request to cancel job: {}", jobId);
 
         // Validate job ownership
@@ -222,8 +277,21 @@ public class JobController {
      * @return List of files for the job
      */
     @GetMapping("/job/{jobId}/result/files")
-    @Operation(summary = "Get job result files")
-    public ResponseEntity<?> getJobFiles(@PathVariable("jobId") String jobId) {
+    @ApiResponse(
+            responseCode = "200",
+            description = "The result files",
+            content =
+                    @Content(
+                            mediaType = "application/json",
+                            schema = @Schema(implementation = JobResponses.JobFiles.class)))
+    @Operation(
+            summary = "Get job result files",
+            description =
+                    "Lists the files a completed background job produced. Answers 400 while the job is running or if it failed.")
+    public ResponseEntity<?> getJobFiles(
+            @Parameter(description = "The job ID that a call with async=true returned")
+                    @PathVariable("jobId")
+                    String jobId) {
         // Validate job ownership
         if (!validateJobAccess(jobId)) {
             log.warn("Unauthorized attempt to access job files: {}", jobId);
@@ -259,8 +327,20 @@ public class JobController {
      * @return The file metadata
      */
     @GetMapping("/files/{fileId}/metadata")
-    @Operation(summary = "Get file metadata")
-    public ResponseEntity<?> getFileMetadata(@PathVariable("fileId") String fileId) {
+    @ApiResponse(
+            responseCode = "200",
+            description = "The file details",
+            content =
+                    @Content(
+                            mediaType = "application/json",
+                            schema = @Schema(implementation = ResultFile.class)))
+    @Operation(
+            summary = "Get file metadata",
+            description = "Returns the name, content type and size of a job result file.")
+    public ResponseEntity<?> getFileMetadata(
+            @Parameter(description = "The file ID, as listed in the job result")
+                    @PathVariable("fileId")
+                    String fileId) {
         try {
             String jobKey = taskManager.findJobKeyByFileId(fileId);
             if (jobKey == null) {
@@ -315,8 +395,14 @@ public class JobController {
      * @return The file content
      */
     @GetMapping("/files/{fileId}")
-    @Operation(summary = "Download a file")
-    public ResponseEntity<?> downloadFile(@PathVariable("fileId") String fileId) {
+    @FileResponse(description = "The file, sent with its own content type")
+    @Operation(
+            summary = "Download a file",
+            description = "Downloads one job result file by its fileId.")
+    public ResponseEntity<?> downloadFile(
+            @Parameter(description = "The file ID, as listed in the job result")
+                    @PathVariable("fileId")
+                    String fileId) {
         try {
             String jobKey = taskManager.findJobKeyByFileId(fileId);
             if (jobKey == null) {

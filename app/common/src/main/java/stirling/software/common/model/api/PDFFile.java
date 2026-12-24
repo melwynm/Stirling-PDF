@@ -18,7 +18,7 @@ import lombok.NoArgsConstructor;
 public class PDFFile {
 
     @Schema(
-            description = "The input PDF file",
+            description = "The input PDF file. Required unless fileId is given",
             contentMediaType = MediaType.APPLICATION_PDF_VALUE,
             format = "binary")
     private MultipartFile fileInput;

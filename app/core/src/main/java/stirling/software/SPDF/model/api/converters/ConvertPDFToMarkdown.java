@@ -9,7 +9,7 @@ import io.swagger.v3.oas.annotations.Operation;
 
 import lombok.RequiredArgsConstructor;
 
-import stirling.software.SPDF.config.swagger.MarkdownConversionResponse;
+import stirling.software.SPDF.config.swagger.FileResponse;
 import stirling.software.common.annotations.AutoJobPostMapping;
 import stirling.software.common.annotations.api.ConvertApi;
 import stirling.software.common.model.api.PDFFile;
@@ -23,7 +23,7 @@ public class ConvertPDFToMarkdown {
     private final TempFileManager tempFileManager;
 
     @AutoJobPostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, value = "/pdf/markdown")
-    @MarkdownConversionResponse
+    @FileResponse(description = "The Markdown file, or a ZIP archive when the PDF has images")
     @Operation(
             summary = "Convert PDF to Markdown",
             description =

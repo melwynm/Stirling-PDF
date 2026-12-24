@@ -62,7 +62,9 @@ public class UIDataController {
     }
 
     @GetMapping("/footer-info")
-    @Operation(summary = "Get public footer configuration data")
+    @Operation(
+            summary = "Get public footer configuration data",
+            description = "Returns the analytics setting and the legal links shown in the footer.")
     public ResponseEntity<FooterData> getFooterData() {
         FooterData data = new FooterData();
         data.setAnalyticsEnabled(applicationProperties.getSystem().getEnableAnalytics());
@@ -77,7 +79,9 @@ public class UIDataController {
     }
 
     @GetMapping("/home")
-    @Operation(summary = "Get home page data")
+    @Operation(
+            summary = "Get home page data",
+            description = "Returns whether the survey is shown on the home page.")
     public ResponseEntity<HomeData> getHomeData() {
         String showSurvey = System.getenv("SHOW_SURVEY");
         boolean showSurveyValue = showSurvey == null || "true".equalsIgnoreCase(showSurvey);
@@ -89,7 +93,9 @@ public class UIDataController {
     }
 
     @GetMapping("/licenses")
-    @Operation(summary = "Get third-party licenses data")
+    @Operation(
+            summary = "Get third-party licenses data",
+            description = "Lists the third-party libraries and their licences.")
     public ResponseEntity<LicensesData> getLicensesData() {
         LicensesData data = new LicensesData();
         Resource resource = new ClassPathResource("static/3rdPartyLicenses.json");
@@ -108,7 +114,9 @@ public class UIDataController {
     }
 
     @GetMapping("/pipeline")
-    @Operation(summary = "Get pipeline configuration data")
+    @Operation(
+            summary = "Get pipeline configuration data",
+            description = "Lists the saved pipeline configurations and their names.")
     public ResponseEntity<PipelineData> getPipelineData() {
         PipelineData data = new PipelineData();
         List<String> pipelineConfigs = new ArrayList<>();
@@ -164,7 +172,9 @@ public class UIDataController {
     }
 
     @GetMapping("/sign")
-    @Operation(summary = "Get signature form data")
+    @Operation(
+            summary = "Get signature form data",
+            description = "Lists the saved signature images and the signature fonts.")
     public ResponseEntity<SignData> getSignData() {
         String username = "";
         if (userService != null) {
@@ -182,7 +192,9 @@ public class UIDataController {
     }
 
     @GetMapping("/ocr-pdf")
-    @Operation(summary = "Get OCR PDF data")
+    @Operation(
+            summary = "Get OCR PDF data",
+            description = "Lists the OCR languages installed on the server.")
     public ResponseEntity<OcrData> getOcrPdfData() {
         List<String> languages = getAvailableTesseractLanguages();
 

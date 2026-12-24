@@ -79,6 +79,7 @@ public class ScannerEffectRequest {
     @Schema(description = "Whether advanced settings are enabled", example = "false")
     private boolean advancedEnabled = false;
 
+    @Schema(hidden = true)
     public int getRotationValue() {
         return switch (rotation) {
             case none -> 0;

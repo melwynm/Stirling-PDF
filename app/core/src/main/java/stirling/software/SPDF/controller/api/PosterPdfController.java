@@ -24,7 +24,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-import stirling.software.SPDF.config.swagger.MultiFileResponse;
+import stirling.software.SPDF.config.swagger.FileResponse;
 import stirling.software.SPDF.model.api.general.PosterPdfRequest;
 import stirling.software.common.annotations.AutoJobPostMapping;
 import stirling.software.common.annotations.api.GeneralApi;
@@ -44,7 +44,7 @@ public class PosterPdfController {
     private final TempFileManager tempFileManager;
 
     @AutoJobPostMapping(value = "/split-for-poster-print", consumes = "multipart/form-data")
-    @MultiFileResponse
+    @FileResponse(description = "ZIP archive with the poster PDF")
     @Operation(
             summary = "Split large PDF pages into smaller printable chunks",
             description =

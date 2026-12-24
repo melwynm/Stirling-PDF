@@ -33,6 +33,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import stirling.software.SPDF.config.EndpointConfiguration;
+import stirling.software.SPDF.config.swagger.FileResponse;
 import stirling.software.SPDF.model.api.misc.ProcessPdfWithOcrRequest;
 import stirling.software.common.annotations.AutoJobPostMapping;
 import stirling.software.common.annotations.api.MiscApi;
@@ -86,6 +87,10 @@ public class OCRController {
             value = "/ocr-pdf",
             queueable = true,
             resourceWeight = 90)
+    @FileResponse(
+            value = {"application/pdf", "application/octet-stream"},
+            description =
+                    "The PDF with a text layer, or a ZIP archive with the PDF and its text file when sidecar is true")
     @Operation(
             summary = "Process a PDF file with OCR",
             description =

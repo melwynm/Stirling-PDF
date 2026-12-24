@@ -17,10 +17,14 @@ import org.springframework.web.multipart.MultipartFile;
 
 import io.github.pixee.security.Filenames;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+import stirling.software.SPDF.config.swagger.JsonDataResponse;
 import stirling.software.SPDF.config.swagger.StandardPdfResponse;
 import stirling.software.SPDF.model.json.PdfJsonDocument;
 import stirling.software.SPDF.model.json.PdfJsonMetadata;
@@ -47,13 +51,16 @@ public class ConvertPdfJsonController {
     private JobOwnershipService jobOwnershipService;
 
     @AutoJobPostMapping(consumes = "multipart/form-data", value = "/pdf/text-editor")
+    @JsonDataResponse
     @Operation(
             summary = "Convert PDF to Text Editor Format",
             description =
                     "Extracts PDF text, fonts, and metadata into an editable JSON structure for the text editor tool. Input:PDF Output:JSON Type:SISO")
     public ResponseEntity<byte[]> convertPdfToJson(
             @ModelAttribute PDFFile request,
-            @RequestParam(value = "lightweight", defaultValue = "false") boolean lightweight)
+            @Parameter(description = "Leave out large embedded data to keep the JSON small")
+                    @RequestParam(value = "lightweight", defaultValue = "false")
+                    boolean lightweight)
             throws Exception {
         MultipartFile inputFile = request.getFileInput();
         if (inputFile == null) {
@@ -99,6 +106,7 @@ public class ConvertPdfJsonController {
     }
 
     @AutoJobPostMapping(consumes = "multipart/form-data", value = "/pdf/text-editor/metadata")
+    @JsonDataResponse
     @Operation(
             summary = "Extract PDF metadata for text editor lazy loading",
             description =
@@ -150,9 +158,15 @@ public class ConvertPdfJsonController {
                             + " Requires the PDF to have been previously cached via the text editor metadata endpoint."
                             + " The jobId must be obtained from the metadata extraction endpoint.")
     public ResponseEntity<byte[]> exportPartialPdf(
-            @PathVariable String jobId,
+            @Parameter(
+                            description =
+                                    "The job ID from the X-Job-Id response header of /api/v1/convert/pdf/text-editor/metadata")
+                    @PathVariable
+                    String jobId,
             @RequestBody PdfJsonDocument document,
-            @RequestParam(value = "filename", required = false) String filename)
+            @Parameter(description = "File name for the result. Defaults to the document title")
+                    @RequestParam(value = "filename", required = false)
+                    String filename)
             throws Exception {
         if (document == null) {
             throw ExceptionUtils.createNullArgumentException("document");
@@ -177,6 +191,7 @@ public class ConvertPdfJsonController {
     }
 
     @GetMapping(value = "/pdf/text-editor/page/{jobId}/{pageNumber}")
+    @JsonDataResponse
     @Operation(
             summary = "Extract single page from cached PDF for text editor",
             description =
@@ -184,7 +199,13 @@ public class ConvertPdfJsonController {
                             + " Requires prior call to /pdf/text-editor/metadata. The jobId must belong to the"
                             + " authenticated user. Output:JSON")
     public ResponseEntity<byte[]> extractSinglePage(
-            @PathVariable String jobId, @PathVariable int pageNumber) throws Exception {
+            @Parameter(
+                            description =
+                                    "The job ID from the X-Job-Id response header of /api/v1/convert/pdf/text-editor/metadata")
+                    @PathVariable
+                    String jobId,
+            @Parameter(description = "The page number, starting at 1") @PathVariable int pageNumber)
+            throws Exception {
 
         // Validate job ownership
         validateJobAccess(jobId);
@@ -196,6 +217,7 @@ public class ConvertPdfJsonController {
     }
 
     @GetMapping(value = "/pdf/text-editor/fonts/{jobId}/{pageNumber}")
+    @JsonDataResponse
     @Operation(
             summary = "Extract fonts used by a single cached page for text editor",
             description =
@@ -203,7 +225,13 @@ public class ConvertPdfJsonController {
                             + " Requires prior call to /pdf/text-editor/metadata. The jobId must belong to the"
                             + " authenticated user. Output:JSON")
     public ResponseEntity<byte[]> extractPageFonts(
-            @PathVariable String jobId, @PathVariable int pageNumber) throws Exception {
+            @Parameter(
+                            description =
+                                    "The job ID from the X-Job-Id response header of /api/v1/convert/pdf/text-editor/metadata")
+                    @PathVariable
+                    String jobId,
+            @Parameter(description = "The page number, starting at 1") @PathVariable int pageNumber)
+            throws Exception {
 
         // Validate job ownership
         validateJobAccess(jobId);
@@ -217,13 +245,22 @@ public class ConvertPdfJsonController {
     @AutoJobPostMapping(
             value = "/pdf/text-editor/clear-cache/{jobId}",
             consumes = MediaType.ALL_VALUE)
+    @ApiResponse(
+            responseCode = "200",
+            description = "The cached document was removed",
+            content = @Content)
     @Operation(
             summary = "Clear cached PDF document for text editor",
             description =
                     "Manually clears a cached PDF document used by the text editor to free up server resources."
                             + " Called automatically after 30 minutes. The jobId must belong to the"
                             + " authenticated user.")
-    public ResponseEntity<Void> clearCache(@PathVariable String jobId) {
+    public ResponseEntity<Void> clearCache(
+            @Parameter(
+                            description =
+                                    "The job ID from the X-Job-Id response header of /api/v1/convert/pdf/text-editor/metadata")
+                    @PathVariable
+                    String jobId) {
 
         // Validate job ownership
         validateJobAccess(jobId);

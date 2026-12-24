@@ -26,7 +26,7 @@ import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-import stirling.software.SPDF.config.swagger.MultiFileResponse;
+import stirling.software.SPDF.config.swagger.FileResponse;
 import stirling.software.SPDF.model.api.SplitPdfByChaptersRequest;
 import stirling.software.common.annotations.AutoJobPostMapping;
 import stirling.software.common.annotations.api.GeneralApi;
@@ -121,7 +121,7 @@ public class SplitPdfByChaptersController {
     @AutoJobPostMapping(
             value = "/split-pdf-by-chapters",
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @MultiFileResponse
+    @FileResponse(description = "ZIP archive with one PDF per chapter")
     @Operation(
             summary = "Split PDFs by Chapters",
             description = "Splits a PDF into chapters and returns a ZIP file.")

@@ -30,6 +30,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 
 import lombok.RequiredArgsConstructor;
 
+import stirling.software.SPDF.config.swagger.FileResponse;
+import stirling.software.SPDF.config.swagger.StandardPdfResponse;
 import stirling.software.common.model.FormFieldWithCoordinates;
 import stirling.software.common.service.CustomPDFDocumentFactory;
 import stirling.software.common.util.CsvSanitizer;
@@ -147,6 +149,9 @@ public class FormFillController {
     }
 
     @PostMapping(value = "/extract-csv", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @FileResponse(
+            value = "text/csv",
+            description = "CSV file with the columns Field Name and Value")
     @Operation(
             summary = "Extract form fields as CSV",
             description =
@@ -161,7 +166,11 @@ public class FormFillController {
                                             schema = @Schema(type = "string", format = "binary")))
                     @RequestParam("file")
                     MultipartFile file,
-            @RequestParam(value = "data", required = false) MultipartFile data)
+            @Parameter(
+                            description =
+                                    "Optional JSON file of field names and values to apply before the export")
+                    @RequestParam(value = "data", required = false)
+                    MultipartFile data)
             throws IOException {
 
         requirePdf(file);
@@ -200,6 +209,9 @@ public class FormFillController {
     }
 
     @PostMapping(value = "/extract-xlsx", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @FileResponse(
+            value = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            description = "Excel file with the columns Field Name and Value")
     @Operation(
             summary = "Extract form fields as XLSX",
             description =
@@ -214,7 +226,11 @@ public class FormFillController {
                                             schema = @Schema(type = "string", format = "binary")))
                     @RequestParam("file")
                     MultipartFile file,
-            @RequestParam(value = "data", required = false) MultipartFile data)
+            @Parameter(
+                            description =
+                                    "Optional JSON file of field names and values to apply before the export")
+                    @RequestParam(value = "data", required = false)
+                    MultipartFile data)
             throws IOException {
 
         requirePdf(file);
@@ -262,6 +278,7 @@ public class FormFillController {
     }
 
     @PostMapping(value = "/modify-fields", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @StandardPdfResponse
     @Operation(
             summary = "Modify existing form fields",
             description =
@@ -276,7 +293,11 @@ public class FormFillController {
                                             schema = @Schema(type = "string", format = "binary")))
                     @RequestParam("file")
                     MultipartFile file,
-            @RequestPart(value = "updates", required = false) byte[] updatesPayload)
+            @Parameter(
+                            description =
+                                    "JSON array of field changes. Each names its field in targetName, with the properties to change")
+                    @RequestPart(value = "updates", required = false)
+                    byte[] updatesPayload)
             throws IOException {
 
         String rawUpdates = decodePart(updatesPayload);
@@ -294,6 +315,7 @@ public class FormFillController {
     }
 
     @PostMapping(value = "/delete-fields", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @StandardPdfResponse
     @Operation(
             summary = "Delete form fields",
             description = "Removes the specified fields from the PDF and returns the updated file")
@@ -328,6 +350,7 @@ public class FormFillController {
     }
 
     @PostMapping(value = "/fill", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @StandardPdfResponse
     @Operation(
             summary = "Fill PDF form fields",
             description =
@@ -348,7 +371,11 @@ public class FormFillController {
                             example = "{\"field\":\"value\"}")
                     @RequestPart(value = "data", required = false)
                     byte[] valuesPayload,
-            @RequestParam(value = "flatten", defaultValue = "false") boolean flatten)
+            @Parameter(
+                            description =
+                                    "Turn the filled fields into plain page content that can no longer be edited")
+                    @RequestParam(value = "flatten", defaultValue = "false")
+                    boolean flatten)
             throws IOException {
 
         String rawValues = decodePart(valuesPayload);

@@ -25,11 +25,15 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 
 import jakarta.servlet.http.HttpServletRequest;
 
 import lombok.RequiredArgsConstructor;
 
+import stirling.software.SPDF.config.swagger.FileResponse;
 import stirling.software.SPDF.model.api.esign.ESignatureActionResponse;
 import stirling.software.SPDF.model.api.esign.ESignatureAuditEventView;
 import stirling.software.SPDF.model.api.esign.ESignatureBulkTemplateRequest;
@@ -74,14 +78,19 @@ public class ESignatureWorkflowController {
     private final SigningClientAddressResolver clientAddressResolver;
 
     @PostMapping(value = "/e-sign/templates", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ApiResponse(responseCode = "201", description = "The new template", useReturnTypeSchema = true)
     @Operation(
             summary = "Create a reusable e-signature template",
             description =
                     "Stores a validated source PDF together with recipient, field, routing, and"
                             + " reminder defaults. Suitable for API, n8n, and MCP clients.")
     public ResponseEntity<ESignatureTemplate> createTemplate(
-            @RequestParam("file") MultipartFile file,
-            @RequestParam("template") String templateJson,
+            @Parameter(description = "The PDF to sign") @RequestParam("file") MultipartFile file,
+            @Parameter(
+                            description =
+                                    "JSON object with name, description and defaults, where defaults takes the same properties as the request JSON of /e-sign/requests")
+                    @RequestParam("template")
+                    String templateJson,
             HttpServletRequest servletRequest)
             throws IOException {
         ESignatureTemplateCreateRequest request =
@@ -91,21 +100,31 @@ public class ESignatureWorkflowController {
     }
 
     @GetMapping("/e-sign/templates")
-    @Operation(summary = "List reusable e-signature templates")
+    @Operation(
+            summary = "List reusable e-signature templates",
+            description = "Lists the templates that the caller owns.")
     public ResponseEntity<List<ESignatureTemplate>> listTemplates(HttpServletRequest servletRequest)
             throws IOException {
         return ResponseEntity.ok(templateService.list(actor(servletRequest, null, null)));
     }
 
     @GetMapping("/e-sign/templates/{templateId}")
-    @Operation(summary = "Get a reusable e-signature template")
+    @Operation(
+            summary = "Get a reusable e-signature template",
+            description = "Returns one template with its default recipients, fields and settings.")
     public ResponseEntity<ESignatureTemplate> getTemplate(
-            @PathVariable String templateId, HttpServletRequest servletRequest) throws IOException {
+            @Parameter(description = "The template ID") @PathVariable String templateId,
+            HttpServletRequest servletRequest)
+            throws IOException {
         return ResponseEntity.ok(
                 templateService.get(templateId, actor(servletRequest, null, null)));
     }
 
     @PostMapping("/e-sign/templates/{templateId}/requests")
+    @ApiResponse(
+            responseCode = "201",
+            description = "The new draft request",
+            useReturnTypeSchema = true)
     @Operation(
             summary = "Create an e-signature draft from a template",
             description =
@@ -113,7 +132,7 @@ public class ESignatureWorkflowController {
                             + " overrides can replace recipients, fields, expiry, callback, and"
                             + " message values for bulk and automation workflows.")
     public ResponseEntity<ESignatureRequestView> instantiateTemplate(
-            @PathVariable String templateId,
+            @Parameter(description = "The template ID") @PathVariable String templateId,
             @RequestBody(required = false) ESignatureTemplateInstantiateRequest request,
             HttpServletRequest servletRequest)
             throws IOException {
@@ -124,14 +143,24 @@ public class ESignatureWorkflowController {
     }
 
     @DeleteMapping("/e-sign/templates/{templateId}")
-    @Operation(summary = "Delete an e-signature template")
+    @ApiResponse(responseCode = "204", description = "The template was deleted", content = @Content)
+    @Operation(
+            summary = "Delete an e-signature template",
+            description =
+                    "Permanently deletes a template. Requests already created from it are kept.")
     public ResponseEntity<Void> deleteTemplate(
-            @PathVariable String templateId, HttpServletRequest servletRequest) throws IOException {
+            @Parameter(description = "The template ID") @PathVariable String templateId,
+            HttpServletRequest servletRequest)
+            throws IOException {
         templateService.delete(templateId, actor(servletRequest, null, null));
         return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/e-sign/templates/{templateId}/bulk-requests")
+    @ApiResponse(
+            responseCode = "207",
+            description = "The result of each row",
+            useReturnTypeSchema = true)
     @Operation(
             summary = "Create or send many e-signature requests from a template",
             description =
@@ -139,7 +168,7 @@ public class ESignatureWorkflowController {
                             + " Successful rows are retained when another row fails, making the"
                             + " endpoint suitable for CSV imports, n8n item lists, and MCP tools.")
     public ResponseEntity<ESignatureBulkTemplateResponse> instantiateTemplateBulk(
-            @PathVariable String templateId,
+            @Parameter(description = "The template ID") @PathVariable String templateId,
             @RequestBody ESignatureBulkTemplateRequest request,
             HttpServletRequest servletRequest)
             throws IOException {
@@ -153,6 +182,10 @@ public class ESignatureWorkflowController {
     }
 
     @PostMapping(value = "/e-sign/requests", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ApiResponse(
+            responseCode = "201",
+            description = "The new draft request",
+            useReturnTypeSchema = true)
     @Operation(
             summary = "Create an e-signature workflow",
             description =
@@ -161,20 +194,54 @@ public class ESignatureWorkflowController {
                             + " multipart request with a PDF file and either a JSON request part or"
                             + " form fields. Input:PDF Output:JSON Type:SISO")
     public ResponseEntity<ESignatureRequestView> createRequest(
-            @RequestParam("file") MultipartFile file,
-            @RequestParam(value = "request", required = false) String requestJson,
-            @RequestParam(value = "title", required = false) String title,
-            @RequestParam(value = "message", required = false) String message,
-            @RequestParam(value = "requesterName", required = false) String requesterName,
-            @RequestParam(value = "requesterEmail", required = false) String requesterEmail,
-            @RequestParam(value = "recipients", required = false) String recipientsJson,
-            @RequestParam(value = "publicBaseUrl", required = false) String publicBaseUrl,
-            @RequestParam(value = "callbackUrl", required = false) String callbackUrl,
-            @RequestParam(value = "expiresAt", required = false) String expiresAt,
-            @RequestParam(value = "signingOrder", defaultValue = "false") boolean signingOrder,
-            @RequestParam(value = "remindersEnabled", defaultValue = "true")
+            @Parameter(description = "The PDF to sign") @RequestParam("file") MultipartFile file,
+            @Parameter(
+                            description =
+                                    "The whole request as JSON, including recipients, fields and anchors. When given, the other parameters are ignored")
+                    @RequestParam(value = "request", required = false)
+                    String requestJson,
+            @Parameter(description = "Title of the request, shown to recipients")
+                    @RequestParam(value = "title", required = false)
+                    String title,
+            @Parameter(description = "Message to the recipients")
+                    @RequestParam(value = "message", required = false)
+                    String message,
+            @Parameter(description = "Name of the person asking for signatures")
+                    @RequestParam(value = "requesterName", required = false)
+                    String requesterName,
+            @Parameter(description = "Email address of the person asking for signatures")
+                    @RequestParam(value = "requesterEmail", required = false)
+                    String requesterEmail,
+            @Parameter(
+                            description =
+                                    "JSON array of recipients, each with at least a name and an email. Required unless request is given")
+                    @RequestParam(value = "recipients", required = false)
+                    String recipientsJson,
+            @Parameter(
+                            description =
+                                    "Public address of this server, used to build the signing links. Defaults to the address of this call")
+                    @RequestParam(value = "publicBaseUrl", required = false)
+                    String publicBaseUrl,
+            @Parameter(
+                            description =
+                                    "Address that receives an HTTP callback for each event of the request")
+                    @RequestParam(value = "callbackUrl", required = false)
+                    String callbackUrl,
+            @Parameter(
+                            description =
+                                    "When the request expires, in ISO-8601 UTC, such as 2026-07-04T12:00:00Z. Must be in the future")
+                    @RequestParam(value = "expiresAt", required = false)
+                    String expiresAt,
+            @Parameter(
+                            description =
+                                    "Ask recipients one after another, by their signingOrder number, instead of all at once")
+                    @RequestParam(value = "signingOrder", defaultValue = "false")
+                    boolean signingOrder,
+            @Parameter(description = "Whether reminders may be sent")
+                    @RequestParam(value = "remindersEnabled", defaultValue = "true")
                     boolean remindersEnabled,
-            @RequestParam(value = "reminderIntervalHours", required = false)
+            @Parameter(description = "Hours between reminders, at least 1")
+                    @RequestParam(value = "reminderIntervalHours", required = false)
                     Integer reminderIntervalHours,
             HttpServletRequest servletRequest)
             throws IOException {
@@ -200,9 +267,16 @@ public class ESignatureWorkflowController {
     }
 
     @GetMapping("/e-sign/requests")
-    @Operation(summary = "List e-signature workflows")
+    @Operation(
+            summary = "List e-signature workflows",
+            description =
+                    "Lists the caller's e-signature requests, newest first, optionally by status.")
     public ResponseEntity<List<ESignatureRequestView>> listRequests(
-            @RequestParam(value = "status", required = false) String status,
+            @Parameter(
+                            description =
+                                    "Only list requests with this status: DRAFT, SENT, IN_PROGRESS, COMPLETED, DECLINED, CANCELLED, EXPIRED or ARCHIVED")
+                    @RequestParam(value = "status", required = false)
+                    String status,
             HttpServletRequest servletRequest)
             throws IOException {
         return ResponseEntity.ok(
@@ -210,9 +284,13 @@ public class ESignatureWorkflowController {
     }
 
     @GetMapping("/e-sign/requests/{requestId}")
-    @Operation(summary = "Get e-signature workflow status")
+    @Operation(
+            summary = "Get e-signature workflow status",
+            description = "Returns the status of one request, with its recipients and fields.")
     public ResponseEntity<ESignatureRequestView> getRequest(
-            @PathVariable String requestId, HttpServletRequest servletRequest) throws IOException {
+            @Parameter(description = "The e-signature request ID") @PathVariable String requestId,
+            HttpServletRequest servletRequest)
+            throws IOException {
         return ResponseEntity.ok(
                 workflowService.getRequest(requestId, actor(servletRequest, null, null)));
     }
@@ -225,9 +303,13 @@ public class ESignatureWorkflowController {
                             + " payloads. n8n can use the returned signingUrl/token values to send"
                             + " email, SMS, or Teams messages.")
     public ResponseEntity<ESignatureActionResponse> sendRequest(
-            @PathVariable String requestId,
+            @Parameter(description = "The e-signature request ID") @PathVariable String requestId,
             @RequestBody(required = false) ESignatureSendRequest request,
-            @RequestHeader(value = IDEMPOTENCY_KEY_HEADER, required = false) String idempotencyKey,
+            @Parameter(
+                            description =
+                                    "Unique key for this action. Repeating the call with the same key returns the stored result instead of acting twice")
+                    @RequestHeader(value = IDEMPOTENCY_KEY_HEADER, required = false)
+                    String idempotencyKey,
             HttpServletRequest servletRequest)
             throws IOException {
         if (request == null) {
@@ -244,9 +326,12 @@ public class ESignatureWorkflowController {
     }
 
     @PostMapping("/e-sign/requests/{requestId}/reminders")
-    @Operation(summary = "Issue reminders for one e-signature workflow")
+    @Operation(
+            summary = "Issue reminders for one e-signature workflow",
+            description =
+                    "Creates a new signing notification for each recipient who was sent the request and has not signed or declined. Delivers it when a provider is configured.")
     public ResponseEntity<ESignatureActionResponse> sendReminders(
-            @PathVariable String requestId,
+            @Parameter(description = "The e-signature request ID") @PathVariable String requestId,
             @RequestBody(required = false) ESignatureReminderRequest request,
             HttpServletRequest servletRequest)
             throws IOException {
@@ -262,7 +347,9 @@ public class ESignatureWorkflowController {
     }
 
     @GetMapping("/e-sign/reminders/due")
-    @Operation(summary = "List due e-signature reminders")
+    @Operation(
+            summary = "List due e-signature reminders",
+            description = "Lists the recipients whose reminder time has passed. Sends nothing.")
     public ResponseEntity<List<ESignatureDueReminder>> getDueReminders() throws IOException {
         return ResponseEntity.ok(workflowService.getDueReminders());
     }
@@ -289,17 +376,26 @@ public class ESignatureWorkflowController {
     }
 
     @GetMapping("/e-sign/requests/{requestId}/audit")
-    @Operation(summary = "Get e-signature audit trail")
+    @Operation(
+            summary = "Get e-signature audit trail",
+            description = "Lists every recorded event of one request in order, each with its hash.")
     public ResponseEntity<List<ESignatureAuditEventView>> getAuditTrail(
-            @PathVariable String requestId, HttpServletRequest servletRequest) throws IOException {
+            @Parameter(description = "The e-signature request ID") @PathVariable String requestId,
+            HttpServletRequest servletRequest)
+            throws IOException {
         return ResponseEntity.ok(
                 workflowService.getAuditTrail(requestId, actor(servletRequest, null, null)));
     }
 
     @GetMapping("/e-sign/requests/{requestId}/evidence")
-    @Operation(summary = "Get tamper-evident signature workflow evidence")
+    @Operation(
+            summary = "Get tamper-evident signature workflow evidence",
+            description =
+                    "Returns the document hash, the recipients, the audit trail and whether the audit trail is intact.")
     public ResponseEntity<ESignatureEvidenceView> getEvidence(
-            @PathVariable String requestId, HttpServletRequest servletRequest) throws IOException {
+            @Parameter(description = "The e-signature request ID") @PathVariable String requestId,
+            HttpServletRequest servletRequest)
+            throws IOException {
         return ResponseEntity.ok(
                 workflowService.getEvidence(requestId, actor(servletRequest, null, null)));
     }
@@ -307,9 +403,14 @@ public class ESignatureWorkflowController {
     @GetMapping(
             value = "/e-sign/requests/{requestId}/evidence.pdf",
             produces = MediaType.APPLICATION_PDF_VALUE)
-    @Operation(summary = "Download the signature workflow evidence certificate")
+    @FileResponse(value = "application/pdf", description = "The evidence report")
+    @Operation(
+            summary = "Download the signature workflow evidence certificate",
+            description = "Returns the evidence of one request as a PDF report.")
     public ResponseEntity<byte[]> downloadEvidencePdf(
-            @PathVariable String requestId, HttpServletRequest servletRequest) throws IOException {
+            @Parameter(description = "The e-signature request ID") @PathVariable String requestId,
+            HttpServletRequest servletRequest)
+            throws IOException {
         byte[] report =
                 workflowService.generateEvidencePdf(requestId, actor(servletRequest, null, null));
         return ResponseEntity.ok()
@@ -325,10 +426,21 @@ public class ESignatureWorkflowController {
     }
 
     @GetMapping("/e-sign/events")
-    @Operation(summary = "List e-signature audit events for automation polling")
+    @Operation(
+            summary = "List e-signature audit events for automation polling",
+            description =
+                    "Lists the audit events of all the caller's requests, oldest first. Poll with since to get only new events.")
     public ResponseEntity<List<ESignatureAuditEventView>> listEvents(
-            @RequestParam(value = "since", required = false) String since,
-            @RequestParam(value = "type", required = false) String type,
+            @Parameter(
+                            description =
+                                    "Only list events after this time, in ISO-8601 UTC, such as 2026-07-04T12:00:00Z")
+                    @RequestParam(value = "since", required = false)
+                    String since,
+            @Parameter(
+                            description =
+                                    "Only list events of this type, such as REQUEST_SENT, RECIPIENT_SIGNED or REQUEST_COMPLETED")
+                    @RequestParam(value = "type", required = false)
+                    String type,
             HttpServletRequest servletRequest)
             throws IOException {
         return ResponseEntity.ok(
@@ -343,7 +455,9 @@ public class ESignatureWorkflowController {
                     "Processes persisted callback events with bounded retries. Intended for a"
                             + " scheduled automation worker.")
     public ResponseEntity<List<WebhookDelivery>> processDueWebhooks(
-            @RequestParam(value = "limit", defaultValue = "100") int limit,
+            @Parameter(description = "The most callbacks to process, from 1 to 500")
+                    @RequestParam(value = "limit", defaultValue = "100")
+                    int limit,
             HttpServletRequest servletRequest)
             throws IOException {
         return ResponseEntity.ok(
@@ -351,28 +465,44 @@ public class ESignatureWorkflowController {
     }
 
     @PostMapping("/e-sign/requests/{requestId}/webhooks/retry")
-    @Operation(summary = "Retry failed webhooks for an e-signature workflow")
+    @Operation(
+            summary = "Retry failed webhooks for an e-signature workflow",
+            description =
+                    "Tries again to deliver every failed callback of one request, and returns those attempts.")
     public ResponseEntity<List<WebhookDelivery>> retryWebhooks(
-            @PathVariable String requestId, HttpServletRequest servletRequest) throws IOException {
+            @Parameter(description = "The e-signature request ID") @PathVariable String requestId,
+            HttpServletRequest servletRequest)
+            throws IOException {
         return ResponseEntity.ok(
                 workflowService.retryWebhooks(requestId, actor(servletRequest, null, null)));
     }
 
     @GetMapping("/e-sign/requests/{requestId}/download")
-    @Operation(summary = "Download the PDF attached to an e-signature workflow")
+    @FileResponse(value = "application/pdf", description = "The current PDF")
+    @Operation(
+            summary = "Download the PDF attached to an e-signature workflow",
+            description = "Returns the current PDF, with all signatures applied so far.")
     public ResponseEntity<InputStreamResource> downloadRequestDocument(
-            @PathVariable String requestId, HttpServletRequest servletRequest) throws IOException {
+            @Parameter(description = "The e-signature request ID") @PathVariable String requestId,
+            HttpServletRequest servletRequest)
+            throws IOException {
         ActorContext actor = actor(servletRequest, null, null);
         Path documentPath = workflowService.getDocumentPath(requestId, actor);
         return streamPdf(documentPath, workflowService.getOriginalFilename(requestId, actor));
     }
 
     @PostMapping("/e-sign/requests/{requestId}/cancel")
-    @Operation(summary = "Cancel an e-signature workflow")
+    @Operation(
+            summary = "Cancel an e-signature workflow",
+            description = "Stops a request that is not finished. Its signing links no longer work.")
     public ResponseEntity<ESignatureRequestView> cancel(
-            @PathVariable String requestId,
+            @Parameter(description = "The e-signature request ID") @PathVariable String requestId,
             @RequestBody(required = false) ESignatureCancelRequest request,
-            @RequestHeader(value = IDEMPOTENCY_KEY_HEADER, required = false) String idempotencyKey,
+            @Parameter(
+                            description =
+                                    "Unique key for this action. Repeating the call with the same key returns the stored result instead of acting twice")
+                    @RequestHeader(value = IDEMPOTENCY_KEY_HEADER, required = false)
+                    String idempotencyKey,
             HttpServletRequest servletRequest)
             throws IOException {
         if (request == null) {
@@ -386,33 +516,63 @@ public class ESignatureWorkflowController {
     }
 
     @PostMapping("/e-sign/requests/{requestId}/archive")
-    @Operation(summary = "Archive a terminal e-signature workflow")
+    @Operation(
+            summary = "Archive a terminal e-signature workflow",
+            description =
+                    "Archives a request that is completed, declined, cancelled or expired. Archive a request before you delete it.")
     public ResponseEntity<ESignatureRequestView> archive(
-            @PathVariable String requestId, HttpServletRequest servletRequest) throws IOException {
+            @Parameter(description = "The e-signature request ID") @PathVariable String requestId,
+            HttpServletRequest servletRequest)
+            throws IOException {
         return ResponseEntity.ok(
                 workflowService.archive(requestId, actor(servletRequest, null, null)));
     }
 
     @DeleteMapping("/e-sign/requests/{requestId}")
-    @Operation(summary = "Permanently delete an archived e-signature workflow")
+    @ApiResponse(responseCode = "204", description = "The request was deleted", content = @Content)
+    @Operation(
+            summary = "Permanently delete an archived e-signature workflow",
+            description =
+                    "Deletes the request, its PDF and its audit trail. This cannot be undone. Only an archived request can be deleted; otherwise the answer is 409.")
     public ResponseEntity<Void> delete(
-            @PathVariable String requestId, HttpServletRequest servletRequest) throws IOException {
+            @Parameter(description = "The e-signature request ID") @PathVariable String requestId,
+            HttpServletRequest servletRequest)
+            throws IOException {
         workflowService.delete(requestId, actor(servletRequest, null, null));
         return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/e-sign/recipients/{token}")
-    @Operation(summary = "Get public signing context for a recipient token")
-    public ResponseEntity<ESignatureTokenContext> getTokenContext(@PathVariable String token)
+    @Operation(
+            summary = "Get public signing context for a recipient token",
+            description =
+                    "Returns what one recipient needs to sign: the request, their own details and their fields. The token is the only credential.")
+    public ResponseEntity<ESignatureTokenContext> getTokenContext(
+            @Parameter(
+                            description =
+                                    "The recipient's signing token, from the signingUrl or token of a notification")
+                    @PathVariable
+                    String token)
             throws IOException {
         return ResponseEntity.ok(workflowService.getTokenContext(token));
     }
 
     @GetMapping("/e-sign/recipients/{token}/download")
-    @Operation(summary = "Download the PDF for a recipient signing token")
+    @FileResponse(value = "application/pdf", description = "The PDF to sign")
+    @Operation(
+            summary = "Download the PDF for a recipient signing token",
+            description = "Returns the PDF that this recipient is asked to sign.")
     public ResponseEntity<InputStreamResource> downloadTokenDocument(
-            @PathVariable String token,
-            @RequestHeader(value = "X-Signing-Access-Code", required = false) String accessCode)
+            @Parameter(
+                            description =
+                                    "The recipient's signing token, from the signingUrl or token of a notification")
+                    @PathVariable
+                    String token,
+            @Parameter(
+                            description =
+                                    "The recipient's access code, when their authentication method is accessCode")
+                    @RequestHeader(value = "X-Signing-Access-Code", required = false)
+                    String accessCode)
             throws IOException {
         ESignatureWorkflowService.DocumentDownload download =
                 workflowService.getDocumentForToken(token, accessCode);
@@ -420,10 +580,20 @@ public class ESignatureWorkflowController {
     }
 
     @PostMapping("/e-sign/recipients/{token}/viewed")
-    @Operation(summary = "Mark an e-signature recipient as viewed")
+    @Operation(
+            summary = "Mark an e-signature recipient as viewed",
+            description = "Records in the audit trail that the recipient opened the document.")
     public ResponseEntity<ESignatureActionResponse> markViewed(
-            @PathVariable String token,
-            @RequestHeader(value = "X-Signing-Access-Code", required = false) String accessCode,
+            @Parameter(
+                            description =
+                                    "The recipient's signing token, from the signingUrl or token of a notification")
+                    @PathVariable
+                    String token,
+            @Parameter(
+                            description =
+                                    "The recipient's access code, when their authentication method is accessCode")
+                    @RequestHeader(value = "X-Signing-Access-Code", required = false)
+                    String accessCode,
             HttpServletRequest servletRequest)
             throws IOException {
         return ResponseEntity.ok(
@@ -431,11 +601,22 @@ public class ESignatureWorkflowController {
     }
 
     @PostMapping("/e-sign/recipients/{token}/sign")
-    @Operation(summary = "Complete a recipient signature step")
+    @Operation(
+            summary = "Complete a recipient signature step",
+            description =
+                    "Fills in the recipient's fields, applies their signature to the PDF and records it. Needs consentAccepted, and their access code or one-use code when their authentication method asks for one.")
     public ResponseEntity<ESignatureActionResponse> sign(
-            @PathVariable String token,
+            @Parameter(
+                            description =
+                                    "The recipient's signing token, from the signingUrl or token of a notification")
+                    @PathVariable
+                    String token,
             @RequestBody ESignatureSignRequest request,
-            @RequestHeader(value = IDEMPOTENCY_KEY_HEADER, required = false) String idempotencyKey,
+            @Parameter(
+                            description =
+                                    "Unique key for this action. Repeating the call with the same key returns the stored result instead of acting twice")
+                    @RequestHeader(value = IDEMPOTENCY_KEY_HEADER, required = false)
+                    String idempotencyKey,
             HttpServletRequest servletRequest)
             throws IOException {
         if (!StringUtils.hasText(request.getIdempotencyKey())) {
@@ -446,19 +627,37 @@ public class ESignatureWorkflowController {
     }
 
     @PostMapping("/e-sign/recipients/{token}/otp")
-    @Operation(summary = "Send a one-use code bound to the reviewed document and consent")
+    @Operation(
+            summary = "Send a one-use code bound to the reviewed document and consent",
+            description =
+                    "Emails a one-use code to a recipient whose authentication method is emailOtp. Send the same body as for sign: the code works only for that exact content, and expires in 5 minutes.")
     public ResponseEntity<SigningOtpService.Challenge> issueSigningOtp(
-            @PathVariable String token, @RequestBody ESignatureSignRequest request)
+            @Parameter(
+                            description =
+                                    "The recipient's signing token, from the signingUrl or token of a notification")
+                    @PathVariable
+                    String token,
+            @RequestBody ESignatureSignRequest request)
             throws IOException {
         return ResponseEntity.ok(workflowService.issueSigningOtp(token, request));
     }
 
     @PostMapping("/e-sign/recipients/{token}/decline")
-    @Operation(summary = "Decline a recipient signature request")
+    @Operation(
+            summary = "Decline a recipient signature request",
+            description = "Records that the recipient refuses to sign, which ends the request.")
     public ResponseEntity<ESignatureActionResponse> decline(
-            @PathVariable String token,
+            @Parameter(
+                            description =
+                                    "The recipient's signing token, from the signingUrl or token of a notification")
+                    @PathVariable
+                    String token,
             @RequestBody(required = false) ESignatureDeclineRequest request,
-            @RequestHeader(value = IDEMPOTENCY_KEY_HEADER, required = false) String idempotencyKey,
+            @Parameter(
+                            description =
+                                    "Unique key for this action. Repeating the call with the same key returns the stored result instead of acting twice")
+                    @RequestHeader(value = IDEMPOTENCY_KEY_HEADER, required = false)
+                    String idempotencyKey,
             HttpServletRequest servletRequest)
             throws IOException {
         if (request == null) {

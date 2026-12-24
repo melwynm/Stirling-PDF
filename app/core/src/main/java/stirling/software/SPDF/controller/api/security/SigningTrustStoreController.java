@@ -17,10 +17,14 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 import lombok.RequiredArgsConstructor;
 
+import stirling.software.SPDF.config.swagger.FileResponse;
 import stirling.software.SPDF.service.CertificateValidationService;
 import stirling.software.SPDF.service.SigningTrustStoreService;
 import stirling.software.SPDF.service.SigningTrustStoreService.TrustCertificate;
@@ -36,14 +40,22 @@ public class SigningTrustStoreController {
     private final CertificateValidationService validationService;
 
     @GetMapping
-    @Operation(summary = "List managed PDF signature trust certificates")
+    @Operation(
+            summary = "List managed PDF signature trust certificates",
+            description =
+                    "Lists the certificates that the server trusts when it validates PDF signatures. Administrators only.")
     public List<TrustCertificate> listCertificates() throws IOException {
         return trustStoreService.listCertificates();
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @Operation(summary = "Import an X.509 PDF signature trust certificate")
-    public TrustCertificate importCertificate(@RequestParam("file") MultipartFile file)
+    @Operation(
+            summary = "Import an X.509 PDF signature trust certificate",
+            description =
+                    "Adds a certificate that the server trusts when it validates PDF signatures. Administrators only.")
+    public TrustCertificate importCertificate(
+            @Parameter(description = "The X.509 certificate file") @RequestParam("file")
+                    MultipartFile file)
             throws Exception {
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Certificate file is required");
@@ -54,8 +66,16 @@ public class SigningTrustStoreController {
     }
 
     @GetMapping("/{fingerprint}")
-    @Operation(summary = "Export a managed trust certificate")
-    public ResponseEntity<byte[]> exportCertificate(@PathVariable String fingerprint)
+    @FileResponse(value = "application/pkix-cert", description = "The X.509 certificate")
+    @Operation(
+            summary = "Export a managed trust certificate",
+            description = "Downloads one trusted certificate. Administrators only.")
+    public ResponseEntity<byte[]> exportCertificate(
+            @Parameter(
+                            description =
+                                    "The certificate fingerprint, as listed by GET /api/v1/admin/signing-trust")
+                    @PathVariable
+                    String fingerprint)
             throws IOException {
         return ResponseEntity.ok()
                 .header(
@@ -66,8 +86,20 @@ public class SigningTrustStoreController {
     }
 
     @DeleteMapping("/{fingerprint}")
-    @Operation(summary = "Delete a managed trust certificate")
-    public ResponseEntity<Void> deleteCertificate(@PathVariable String fingerprint)
+    @ApiResponse(
+            responseCode = "204",
+            description = "The certificate was deleted",
+            content = @Content)
+    @Operation(
+            summary = "Delete a managed trust certificate",
+            description =
+                    "Stops trusting a certificate for PDF signature validation. Administrators only.")
+    public ResponseEntity<Void> deleteCertificate(
+            @Parameter(
+                            description =
+                                    "The certificate fingerprint, as listed by GET /api/v1/admin/signing-trust")
+                    @PathVariable
+                    String fingerprint)
             throws Exception {
         trustStoreService.deleteCertificate(fingerprint);
         validationService.reloadManagedTrustCertificates();

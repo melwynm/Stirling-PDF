@@ -15,6 +15,10 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 
 import jakarta.annotation.PostConstruct;
 
@@ -46,6 +50,16 @@ public class MetricsController {
     }
 
     @GetMapping("/status")
+    @ApiResponse(
+            responseCode = "200",
+            description = "The status and version",
+            content =
+                    @Content(
+                            mediaType = "application/json",
+                            schema =
+                                    @Schema(
+                                            type = "object",
+                                            example = "{\"status\":\"UP\",\"version\":\"2.7.3\"}")))
     @Operation(
             summary = "Application status and version",
             description =
@@ -55,6 +69,16 @@ public class MetricsController {
     }
 
     @GetMapping("/health")
+    @ApiResponse(
+            responseCode = "200",
+            description = "The status and version",
+            content =
+                    @Content(
+                            mediaType = "application/json",
+                            schema =
+                                    @Schema(
+                                            type = "object",
+                                            example = "{\"status\":\"UP\",\"version\":\"2.7.3\"}")))
     @Operation(
             summary = "Application health check",
             description =
@@ -88,6 +112,10 @@ public class MetricsController {
     }
 
     @GetMapping("/load")
+    @ApiResponse(
+            responseCode = "200",
+            description = "The count",
+            content = @Content(mediaType = "application/json", schema = @Schema(type = "number")))
     @Operation(
             summary = "GET request count",
             description =
@@ -107,6 +135,10 @@ public class MetricsController {
     }
 
     @GetMapping("/load/unique")
+    @ApiResponse(
+            responseCode = "200",
+            description = "The count",
+            content = @Content(mediaType = "application/json", schema = @Schema(type = "number")))
     @Operation(
             summary = "Unique users count for GET requests",
             description =
@@ -126,6 +158,16 @@ public class MetricsController {
     }
 
     @GetMapping("/load/all")
+    @ApiResponse(
+            responseCode = "200",
+            description = "The count for each endpoint, highest first",
+            content =
+                    @Content(
+                            mediaType = "application/json",
+                            array =
+                                    @ArraySchema(
+                                            schema =
+                                                    @Schema(implementation = EndpointCount.class))))
     @Operation(
             summary = "GET requests count for all endpoints",
             description = "This endpoint returns the count of GET requests for each endpoint.")
@@ -142,6 +184,16 @@ public class MetricsController {
     }
 
     @GetMapping("/load/all/unique")
+    @ApiResponse(
+            responseCode = "200",
+            description = "The count for each endpoint, highest first",
+            content =
+                    @Content(
+                            mediaType = "application/json",
+                            array =
+                                    @ArraySchema(
+                                            schema =
+                                                    @Schema(implementation = EndpointCount.class))))
     @Operation(
             summary = "Unique users count for GET requests for all endpoints",
             description =
@@ -159,6 +211,10 @@ public class MetricsController {
     }
 
     @GetMapping("/requests")
+    @ApiResponse(
+            responseCode = "200",
+            description = "The count",
+            content = @Content(mediaType = "application/json", schema = @Schema(type = "number")))
     @Operation(
             summary = "POST request count",
             description =
@@ -178,6 +234,10 @@ public class MetricsController {
     }
 
     @GetMapping("/requests/unique")
+    @ApiResponse(
+            responseCode = "200",
+            description = "The count",
+            content = @Content(mediaType = "application/json", schema = @Schema(type = "number")))
     @Operation(
             summary = "Unique users count for POST requests",
             description =
@@ -197,6 +257,16 @@ public class MetricsController {
     }
 
     @GetMapping("/requests/all")
+    @ApiResponse(
+            responseCode = "200",
+            description = "The count for each endpoint, highest first",
+            content =
+                    @Content(
+                            mediaType = "application/json",
+                            array =
+                                    @ArraySchema(
+                                            schema =
+                                                    @Schema(implementation = EndpointCount.class))))
     @Operation(
             summary = "POST requests count for all endpoints",
             description = "This endpoint returns the count of POST requests for each endpoint.")
@@ -213,6 +283,16 @@ public class MetricsController {
     }
 
     @GetMapping("/requests/all/unique")
+    @ApiResponse(
+            responseCode = "200",
+            description = "The count for each endpoint, highest first",
+            content =
+                    @Content(
+                            mediaType = "application/json",
+                            array =
+                                    @ArraySchema(
+                                            schema =
+                                                    @Schema(implementation = EndpointCount.class))))
     @Operation(
             summary = "Unique users count for POST requests for all endpoints",
             description =
@@ -372,6 +452,13 @@ public class MetricsController {
     }
 
     @GetMapping("/uptime")
+    @ApiResponse(
+            responseCode = "200",
+            description = "The uptime as text",
+            content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
+    @Operation(
+            summary = "Application uptime",
+            description = "Returns how long the server has been running.")
     public ResponseEntity<?> getUptime() {
         if (!metricsEnabled) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body("This endpoint is disabled.");
@@ -382,6 +469,17 @@ public class MetricsController {
     }
 
     @GetMapping("/wau")
+    @ApiResponse(
+            responseCode = "200",
+            description = "The statistics",
+            content =
+                    @Content(
+                            mediaType = "application/json",
+                            schema =
+                                    @Schema(
+                                            type = "object",
+                                            example =
+                                                    "{\"weeklyActiveUsers\":12,\"totalUniqueBrowsers\":40,\"daysOnline\":30,\"trackingSince\":\"2026-01-01T00:00:00Z\"}")))
     @Operation(
             summary = "Weekly Active Users statistics",
             description =
