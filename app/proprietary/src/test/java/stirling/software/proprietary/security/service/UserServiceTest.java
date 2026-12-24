@@ -185,4 +185,25 @@ class UserServiceTest {
         assertFalse(userService.isUsernameValid("ALL_USERS"));
         assertTrue(userService.isUsernameValid("valid@example.com"));
     }
+
+    @Test
+    void updateUserSettings_keepsTwoFactorState()
+            throws SQLException, UnsupportedProviderException {
+        User user = new User();
+        user.setUsername("bob");
+        user.setSettings(
+                new java.util.HashMap<>(
+                        java.util.Map.of(
+                                "mfaEnabled", "true", "mfaSecret", "S", "theme", "light")));
+        when(userRepository.findByUsernameIgnoreCaseWithSettings("bob"))
+                .thenReturn(Optional.of(user));
+
+        userService.updateUserSettings(
+                "bob", java.util.Map.of("theme", "dark", "mfaEnabled", "false", "other", "x"));
+
+        assertEquals(
+                java.util.Map.of("mfaEnabled", "true", "mfaSecret", "S", "theme", "dark"),
+                user.getSettings());
+        verify(userRepository).save(user);
+    }
 }

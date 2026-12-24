@@ -2,6 +2,7 @@ package stirling.software.proprietary.security.controller.api;
 
 import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -140,11 +141,13 @@ class InviteLinkControllerTest {
     @Test
     void acceptInviteCreatesUserWhenEmailProvided() throws Exception {
         InviteToken invite = new InviteToken();
+        invite.setId(7L);
         invite.setToken("abc");
         invite.setExpiresAt(LocalDateTime.now().plusHours(2));
         invite.setRole(Role.USER.getRoleId());
         invite.setUsed(false);
         invite.setEmail(null); // email required from request
+        when(inviteTokenRepository.claim(eq(7L), any())).thenReturn(1);
         when(inviteTokenRepository.findByToken("abc")).thenReturn(Optional.of(invite));
         when(userService.usernameExistsIgnoreCase("new@example.com")).thenReturn(false);
 
@@ -157,6 +160,45 @@ class InviteLinkControllerTest {
                 .andExpect(jsonPath("$.username").value("new@example.com"));
 
         verify(userService).saveUserCore(any());
-        verify(inviteTokenRepository).save(invite);
+        verify(inviteTokenRepository).claim(eq(7L), any());
+        verify(inviteTokenRepository, never()).release(any());
+    }
+
+    @Test
+    void acceptInviteCreatesNoAccountWhenAnotherRequestTookTheInvite() throws Exception {
+        when(inviteTokenRepository.findByToken("abc")).thenReturn(Optional.of(openInvite()));
+        when(inviteTokenRepository.claim(eq(7L), any())).thenReturn(0);
+
+        mockMvc.perform(
+                        post("/api/v1/invite/accept/abc")
+                                .param("email", "new@example.com")
+                                .param("password", "password123"))
+                .andExpect(status().isNotFound());
+
+        verify(userService, never()).saveUserCore(any());
+    }
+
+    @Test
+    void acceptInviteReleasesTheInviteWhenTheAccountCannotBeCreated() throws Exception {
+        when(inviteTokenRepository.findByToken("abc")).thenReturn(Optional.of(openInvite()));
+        when(inviteTokenRepository.claim(eq(7L), any())).thenReturn(1);
+        when(userService.saveUserCore(any())).thenThrow(new IllegalArgumentException("bad name"));
+
+        mockMvc.perform(
+                        post("/api/v1/invite/accept/abc")
+                                .param("email", "new@example.com")
+                                .param("password", "password123"))
+                .andExpect(status().isInternalServerError());
+
+        verify(inviteTokenRepository).release(7L);
+    }
+
+    private static InviteToken openInvite() {
+        InviteToken invite = new InviteToken();
+        invite.setId(7L);
+        invite.setToken("abc");
+        invite.setExpiresAt(LocalDateTime.now().plusHours(2));
+        invite.setRole(Role.USER.getRoleId());
+        return invite;
     }
 }

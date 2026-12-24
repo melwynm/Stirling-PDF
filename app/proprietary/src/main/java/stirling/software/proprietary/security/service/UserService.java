@@ -54,6 +54,9 @@ import stirling.software.proprietary.security.session.SessionPersistentRegistry;
 @RequiredArgsConstructor
 public class UserService implements UserServiceInterface {
 
+    private static final List<String> USER_EDITABLE_SETTINGS =
+            List.of("emailNotifications", "theme", "language");
+
     private final UserRepository userRepository;
     private final TeamRepository teamRepository;
     private final AuthorityRepository authorityRepository;
@@ -238,8 +241,12 @@ public class UserService implements UserServiceInterface {
             if (settingsMap == null) {
                 settingsMap = new HashMap<>();
             }
-            settingsMap.clear();
-            settingsMap.putAll(updates);
+            // The same map holds the two-factor login state, which only MfaService may change
+            for (String key : USER_EDITABLE_SETTINGS) {
+                if (updates.containsKey(key)) {
+                    settingsMap.put(key, updates.get(key));
+                }
+            }
             user.setSettings(settingsMap);
             userRepository.save(user);
             databaseService.exportDatabase();

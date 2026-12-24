@@ -138,4 +138,41 @@ class UserControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error").value("User not found."));
     }
+
+    @Test
+    void changeUsernameRejectsCaseVariantOfAnotherAccount() throws Exception {
+        User user = new User();
+        user.setUsername("bob");
+        when(userService.isUsernameValid("Admin")).thenReturn(true);
+        when(userService.findByUsername("bob")).thenReturn(Optional.of(user));
+        when(userService.isPasswordCorrect(user, "pw")).thenReturn(true);
+        when(userService.usernameExistsIgnoreCase("Admin")).thenReturn(true);
+
+        mockMvc.perform(
+                        post("/api/v1/user/change-username")
+                                .param("currentPasswordChangeUsername", "pw")
+                                .param("newUsername", "Admin")
+                                .principal(new UsernamePasswordAuthenticationToken("bob", "pw")))
+                .andExpect(status().isConflict());
+
+        verify(userService, never()).changeUsername(any(), any());
+    }
+
+    @Test
+    void changeUsernameAllowsNewCaseOfOwnName() throws Exception {
+        User user = new User();
+        user.setUsername("bob");
+        when(userService.isUsernameValid("Bob")).thenReturn(true);
+        when(userService.findByUsername("bob")).thenReturn(Optional.of(user));
+        when(userService.isPasswordCorrect(user, "pw")).thenReturn(true);
+
+        mockMvc.perform(
+                        post("/api/v1/user/change-username")
+                                .param("currentPasswordChangeUsername", "pw")
+                                .param("newUsername", "Bob")
+                                .principal(new UsernamePasswordAuthenticationToken("bob", "pw")))
+                .andExpect(status().isOk());
+
+        verify(userService).changeUsername(user, "Bob");
+    }
 }

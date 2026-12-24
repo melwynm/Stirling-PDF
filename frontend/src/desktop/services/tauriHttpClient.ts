@@ -23,6 +23,7 @@ export interface TauriHttpRequestConfig {
   timeout?: number;
   responseType?: 'json' | 'text' | 'blob' | 'arraybuffer';
   withCredentials?: boolean;
+  signal?: AbortSignal;
   // Custom properties for desktop
   operationName?: string;
   skipBackendReadyCheck?: boolean;
@@ -197,6 +198,7 @@ class TauriHttpClient {
       // Make the request using Tauri's native HTTP client (standard Fetch API)
       // Enable certificate bypass for HTTPS to handle missing intermediate certs and self-signed certs
       const fetchOptions: any = {
+        signal: finalConfig.signal,
         method,
         headers,
         body,

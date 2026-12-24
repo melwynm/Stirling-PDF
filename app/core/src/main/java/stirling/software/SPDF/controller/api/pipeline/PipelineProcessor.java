@@ -62,6 +62,16 @@ public class PipelineProcessor {
 
     private final TempFileManager tempFileManager;
 
+    // Pipelines run file tools only. Account, admin and other endpoints stay out of reach, because
+    // their responses would be handed back as an output file.
+    private static final List<String> ALLOWED_OPERATION_PREFIXES =
+            List.of(
+                    "/api/v1/general/",
+                    "/api/v1/misc/",
+                    "/api/v1/security/",
+                    "/api/v1/convert/",
+                    "/api/v1/filter/");
+
     public PipelineProcessor(
             ApiDocService apiDocService,
             @Autowired(required = false) UserServiceInterface userService,
@@ -92,8 +102,20 @@ public class PipelineProcessor {
         return name.substring(0, underscoreIndex) + extension;
     }
 
+    private static boolean isAllowedOperation(String operation) {
+        return operation != null
+                && !operation.contains("..")
+                && !operation.contains("%")
+                && ALLOWED_OPERATION_PREFIXES.stream().anyMatch(operation::startsWith);
+    }
+
     private String getApiKeyForUser() {
         if (userService == null) return "";
+        String username = userService.getCurrentUsername();
+        if (username != null && !"anonymousUser".equals(username)) {
+            return userService.getApiKeyForUser(username);
+        }
+        // Folder scanning runs without a user.
         return userService.getApiKeyForUser(Role.INTERNAL_API_USER.getRoleId());
     }
 
@@ -113,6 +135,10 @@ public class PipelineProcessor {
         boolean filtersApplied = false;
         for (PipelineOperation pipelineOperation : config.getOperations()) {
             String operation = pipelineOperation.getOperation();
+            if (!isAllowedOperation(operation)) {
+                throw new IllegalArgumentException(
+                        "Operation cannot be used in a pipeline: " + operation);
+            }
             boolean isMultiInputOperation = apiDocService.isMultiInput(operation);
             log.info(
                     "Running operation: {} isMultiInputOperation {}",

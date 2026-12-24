@@ -450,6 +450,11 @@ public class InviteLinkController {
                 return invalidInviteResponse();
             }
 
+            // Take the invite before creating the account, so that it works only once
+            if (inviteTokenRepository.claim(invite.getId(), LocalDateTime.now()) == 0) {
+                return invalidInviteResponse();
+            }
+
             // Create the user account
             SaveUserRequest.Builder builder =
                     SaveUserRequest.builder()
@@ -457,12 +462,12 @@ public class InviteLinkController {
                             .password(password)
                             .teamId(invite.getTeamId())
                             .role(invite.getRole());
-            userService.saveUserCore(builder.build());
-
-            // Mark invite as used
-            invite.setUsed(true);
-            invite.setUsedAt(LocalDateTime.now());
-            inviteTokenRepository.save(invite);
+            try {
+                userService.saveUserCore(builder.build());
+            } catch (Exception e) {
+                inviteTokenRepository.release(invite.getId());
+                throw e;
+            }
 
             log.info(
                     "User account created via invite link: {} with role: {}",

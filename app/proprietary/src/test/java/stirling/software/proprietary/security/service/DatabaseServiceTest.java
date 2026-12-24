@@ -74,6 +74,15 @@ class DatabaseServiceTest {
     }
 
     @Test
+    void importRejectsAScriptThatRunsCode() throws IOException {
+        Path script = tempDir.resolve("script.sql");
+        Files.writeString(script, "CREATE ALIAS RUN AS 'int run() { return 1; }';");
+
+        assertThatThrownBy(() -> databaseService.importDatabaseFromUI(script))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void importDatabaseFromUICopiesBackupAndDeletesTemp() throws IOException {
         Path script = Files.createTempFile("script", ".sql");
         Files.writeString(script, "CREATE TABLE SAMPLE(ID INT PRIMARY KEY);\n");

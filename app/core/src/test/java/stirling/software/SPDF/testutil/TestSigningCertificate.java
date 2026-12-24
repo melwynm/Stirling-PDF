@@ -148,6 +148,17 @@ public final class TestSigningCertificate {
         }
     }
 
+    /** Private key as an unencrypted PKCS#8 PEM block ({@code PRIVATE KEY}). */
+    public byte[] plainPkcs8PemBytes() {
+        try {
+            return pem(
+                    new PKCS8Generator(
+                            PrivateKeyInfo.getInstance(keyPair.getPrivate().getEncoded()), null));
+        } catch (Exception e) {
+            throw new IllegalStateException("Could not encode PKCS#8 key", e);
+        }
+    }
+
     /** Certificate as a PEM block ({@code CERTIFICATE}); what {@code .crt}/{@code .cer} carry. */
     public byte[] certificatePemBytes() {
         return pem(certificate);

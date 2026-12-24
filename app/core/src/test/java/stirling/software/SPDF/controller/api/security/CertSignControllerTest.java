@@ -6,10 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.security.PrivateKey;
 import java.security.Signature;
 import java.security.cert.CertificateExpiredException;
@@ -45,6 +47,9 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
 
 import stirling.software.SPDF.model.api.security.SignPDFWithCertRequest;
+import stirling.software.SPDF.model.api.security.SignatureValidationRequest;
+import stirling.software.SPDF.model.api.security.SignatureValidationResult;
+import stirling.software.SPDF.service.CertificateValidationService;
 import stirling.software.SPDF.service.KmsSignatureService;
 import stirling.software.SPDF.service.KmsSignatureService.KmsSignatureAlgorithm;
 import stirling.software.SPDF.service.KmsSignatureService.KmsSigningRequest;
@@ -69,6 +74,7 @@ class CertSignControllerTest {
     private byte[] p12Bytes;
     private byte[] jksBytes;
     private byte[] pemKeyBytes;
+    private byte[] plainPemKeyBytes;
     private byte[] pemCertBytes;
     private byte[] keyBytes;
     private byte[] crtCertBytes;
@@ -90,6 +96,7 @@ class CertSignControllerTest {
         pfxBytes = signer.pkcs12Bytes();
         jksBytes = signer.jksBytes();
         pemKeyBytes = signer.encryptedPkcs8PemBytes();
+        plainPemKeyBytes = signer.plainPkcs8PemBytes();
         keyBytes = signer.encryptedPkcs8PemBytes();
         pemCertBytes = signer.certificatePemBytes();
         crtCertBytes = signer.certificatePemBytes();
@@ -178,6 +185,23 @@ class CertSignControllerTest {
                             .getSignedAttributes()
                             .get(PKCSObjectIdentifiers.id_aa_signingCertificateV2));
         }
+    }
+
+    @Test
+    void testSignedPdfPassesSignatureValidation() throws Exception {
+        byte[] signedPdf = signWithPkcs12(pdfBytes, null).getBody();
+        SignatureValidationRequest validationRequest = new SignatureValidationRequest();
+        validationRequest.setFileInput(
+                new MockMultipartFile("fileInput", "signed.pdf", "application/pdf", signedPdf));
+        when(pdfDocumentFactory.load(any(InputStream.class))).thenReturn(Loader.loadPDF(signedPdf));
+        ValidateSignatureController validator =
+                new ValidateSignatureController(
+                        pdfDocumentFactory, mock(CertificateValidationService.class));
+
+        SignatureValidationResult result =
+                validator.validateSignature(validationRequest).getBody().getFirst();
+
+        assertTrue(result.isValid(), () -> "Signature not valid: " + result.getErrorMessage());
     }
 
     @Test
@@ -357,6 +381,38 @@ class CertSignControllerTest {
     }
 
     @Test
+    void testSignPdfWithUnencryptedPkcs8PemKeyAndNoPassword() throws Exception {
+        SignPDFWithCertRequest request = new SignPDFWithCertRequest();
+        request.setFileInput(
+                new MockMultipartFile(
+                        "fileInput", "test.pdf", MediaType.APPLICATION_PDF_VALUE, pdfBytes));
+        request.setCertType("PEM");
+        request.setPrivateKeyFile(
+                new MockMultipartFile(
+                        "privateKeyFile",
+                        "test-key.pem",
+                        "application/x-pem-file",
+                        plainPemKeyBytes));
+        request.setCertFile(
+                new MockMultipartFile(
+                        "certFile", "test-cert.pem", "application/x-pem-file", pemCertBytes));
+        request.setShowSignature(false);
+        request.setPageNumber(1);
+        request.setShowLogo(false);
+
+        byte[] signed = certSignController.signPDFWithCert(request).getBody();
+
+        try (PDDocument signedDocument = Loader.loadPDF(signed)) {
+            PDSignature signature = signedDocument.getSignatureDictionaries().getFirst();
+            assertTrue(
+                    readSigner(signed, signature)
+                            .verify(
+                                    new JcaSimpleSignerInfoVerifierBuilder()
+                                            .build(kmsCertificate)));
+        }
+    }
+
+    @Test
     void testSignPdfWithKmsUsesPadesSubfilter() throws Exception {
         MockMultipartFile pdfFile =
                 new MockMultipartFile(
@@ -405,7 +461,9 @@ class CertSignControllerTest {
             byte[] cmsBytes =
                     pdfSignature.getContents(new ByteArrayInputStream(response.getBody()));
             CMSSignedData cms =
-                    new CMSSignedData(new CMSProcessableByteArray(signedContent), cmsBytes);
+                    new CMSSignedData(
+                            new CMSProcessableByteArray(signedContent),
+                            new ByteArrayInputStream(cmsBytes));
             SignerInformation signerInformation =
                     cms.getSignerInfos().getSigners().iterator().next();
 
@@ -465,7 +523,10 @@ class CertSignControllerTest {
             throws Exception {
         byte[] signedContent = pdfSignature.getSignedContent(new ByteArrayInputStream(signedPdf));
         byte[] cmsBytes = pdfSignature.getContents(new ByteArrayInputStream(signedPdf));
-        CMSSignedData cms = new CMSSignedData(new CMSProcessableByteArray(signedContent), cmsBytes);
+        CMSSignedData cms =
+                new CMSSignedData(
+                        new CMSProcessableByteArray(signedContent),
+                        new ByteArrayInputStream(cmsBytes));
         return cms.getSignerInfos().getSigners().iterator().next();
     }
 

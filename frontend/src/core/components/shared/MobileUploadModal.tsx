@@ -73,6 +73,9 @@ export default function MobileUploadModal({ opened, onClose, onFilesReceived }: 
   const pollIntervalRef = useRef<number | null>(null);
   const timerIntervalRef = useRef<number | null>(null);
   const processedFiles = useRef<Set<string>>(new Set());
+  // Files are served once, so an overlapping poll would get a 404. Keyed by session so a poll
+  // still running for a replaced session doesn't block the new one.
+  const pollInFlight = useRef<string | null>(null);
 
   // Use configured frontendUrl if set, otherwise use current origin
   // Combine with base path and mobile-scanner route
@@ -112,10 +115,14 @@ export default function MobileUploadModal({ opened, onClose, onFilesReceived }: 
   }, [createSession]);
 
   const pollForFiles = useCallback(async () => {
-    if (!opened) return;
+    if (!opened || pollInFlight.current === sessionId) return;
+    pollInFlight.current = sessionId;
 
     try {
-      const response = await apiClient.get(`/api/v1/mobile-scanner/files/${sessionId}`);
+      // Timeouts keep one stalled request from stopping polling for good.
+      const response = await apiClient.get(`/api/v1/mobile-scanner/files/${sessionId}`, {
+        timeout: 30_000,
+      });
       if (!response.status || response.status !== 200) {
         throw new Error('Failed to check for files');
       }
@@ -132,6 +139,7 @@ export default function MobileUploadModal({ opened, onClose, onFilesReceived }: 
             const downloadResponse = await apiClient.get(
               `/api/v1/mobile-scanner/download/${sessionId}/${fileMetadata.filename}`, {
                 responseType: 'blob',
+                timeout: 300_000,
               }
             );
 
@@ -164,19 +172,12 @@ export default function MobileUploadModal({ opened, onClose, onFilesReceived }: 
             console.error('[MobileUploadModal] Failed to download file:', fileMetadata.filename, err);
           }
         }
-
-        // Delete the entire session immediately after downloading all files
-        // This ensures files are only on server for ~1 second
-        try {
-          await apiClient.delete(`/api/v1/mobile-scanner/session/${sessionId}`);
-          console.log('[MobileUploadModal] Session cleaned up after file download');
-        } catch (cleanupErr) {
-          console.warn('[MobileUploadModal] Failed to cleanup session after download:', cleanupErr);
-        }
       }
     } catch (err) {
       console.error('[MobileUploadModal] Error polling for files:', err);
       setError(t('mobileUpload.pollingError', 'Error checking for files'));
+    } finally {
+      if (pollInFlight.current === sessionId) pollInFlight.current = null;
     }
   }, [opened, sessionId, onFilesReceived, t]);
 

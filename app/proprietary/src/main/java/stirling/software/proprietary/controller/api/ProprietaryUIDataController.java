@@ -392,7 +392,7 @@ public class ProprietaryUIDataController {
     }
 
     @GetMapping("/account")
-    @PreAuthorize("!hasAuthority('ROLE_DEMO_USER')")
+    @PreAuthorize("!hasAnyAuthority('ROLE_DEMO_USER', 'STIRLING-PDF-BACKEND-API-USER')")
     @Operation(summary = "Get account page data")
     public ResponseEntity<AccountData> getAccountData(Authentication authentication) {
         if (authentication == null || !authentication.isAuthenticated()) {
@@ -425,7 +425,11 @@ public class ProprietaryUIDataController {
 
         String settingsJson;
         try {
-            settingsJson = objectMapper.writeValueAsString(user.get().getSettings());
+            Map<String, String> settings = user.get().getSettings();
+            Map<String, String> visibleSettings =
+                    settings != null ? new HashMap<>(settings) : new HashMap<>();
+            visibleSettings.remove("mfaSecret");
+            settingsJson = objectMapper.writeValueAsString(visibleSettings);
         } catch (JacksonException e) {
             log.error("Error converting settings map", e);
             return ResponseEntity.status(500).build();
