@@ -450,6 +450,16 @@ export async function addFiles(
     });
   }
 
+  // Select before persisting: tools need the selection, and browser storage can be slow or stall
+  if (options.selectFiles && stirlingFiles.length > 0) {
+    dispatch({
+      type: 'SET_SELECTED_FILES',
+      payload: {
+        fileIds: [...stateRef.current.ui.selectedFileIds, ...stirlingFiles.map(file => file.fileId)]
+      }
+    });
+  }
+
   // Persist to storage if enabled using fileStorage service
   if (enablePersistence && stirlingFiles.length > 0) {
     await Promise.all(stirlingFiles.map(async (stirlingFile, index) => {

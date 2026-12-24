@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
-import { consumeFiles } from '@app/contexts/file/fileActions';
+import { addFiles, consumeFiles } from '@app/contexts/file/fileActions';
+import { fileStorage } from '@app/services/fileStorage';
 import { FileLifecycleManager } from '@app/contexts/file/lifecycle';
 import {
   createNewStirlingFileStub,
@@ -72,5 +73,43 @@ describe('fileActions consumeFiles', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:input-file');
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:input-page-thumbnail');
     expect(filesRef.current.has(inputId)).toBe(false);
+  });
+});
+
+describe('fileActions addFiles', () => {
+  test('selects added files without waiting for browser storage', async () => {
+    vi.mocked(fileStorage.storeStirlingFile).mockClear();
+    let finishStoring = () => {};
+    vi.mocked(fileStorage.storeStirlingFile).mockReturnValueOnce(
+      new Promise<void>(resolve => {
+        finishStoring = resolve;
+      })
+    );
+    const openFile = new File(['open'], 'open.txt', { type: 'text/plain' });
+    const openId = 'open-file-id' as FileId;
+    const stateRef = { current: createState(openId, createNewStirlingFileStub(openFile, openId)) };
+    const filesRef = { current: new Map<FileId, File>([[openId, openFile]]) };
+    const dispatch = vi.fn<(action: FileContextAction) => void>();
+
+    const adding = addFiles(
+      { files: [new File(['new'], 'new.txt', { type: 'text/plain' })], selectFiles: true },
+      stateRef,
+      filesRef,
+      dispatch,
+      new FileLifecycleManager(filesRef, dispatch),
+      true
+    );
+
+    try {
+      await vi.waitFor(() => expect(fileStorage.storeStirlingFile).toHaveBeenCalled());
+      const newId = [...filesRef.current.keys()].find(id => id !== openId);
+      expect(dispatch).toHaveBeenCalledWith({
+        type: 'SET_SELECTED_FILES',
+        payload: { fileIds: [openId, newId] },
+      });
+    } finally {
+      finishStoring();
+      await adding;
+    }
   });
 });

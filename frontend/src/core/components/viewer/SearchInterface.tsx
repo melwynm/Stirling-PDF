@@ -15,9 +15,7 @@ export function SearchInterface({ visible, onClose }: SearchInterfaceProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  const searchState = viewerContext?.getSearchState();
-  const searchResults = searchState?.results;
-  const searchActiveIndex = searchState?.activeIndex;
+  const getSearchState = viewerContext?.getSearchState;
   const searchActions = viewerContext?.searchActions;
   const [searchQuery, setSearchQuery] = useState('');
   const [jumpToValue, setJumpToValue] = useState('');
@@ -88,7 +86,8 @@ export function SearchInterface({ visible, onClose }: SearchInterfaceProps) {
     if (!visible) return;
 
     const checkSearchState = () => {
-      // Use ViewerContext state instead of window APIs
+      // Read the state on every check: results arrive later without re-rendering this component
+      const { results: searchResults, activeIndex: searchActiveIndex } = getSearchState?.() ?? {};
       if (searchResults && searchResults.length > 0) {
         const activeIndex = searchActiveIndex || 1;
 
@@ -114,7 +113,7 @@ export function SearchInterface({ visible, onClose }: SearchInterfaceProps) {
     const interval = setInterval(checkSearchState, 200);
 
     return () => clearInterval(interval);
-  }, [visible, searchResults, searchActiveIndex, searchQuery]);
+  }, [visible, getSearchState, searchQuery]);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {
