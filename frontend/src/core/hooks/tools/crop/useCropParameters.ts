@@ -3,15 +3,19 @@ import { useBaseParameters, BaseParametersHook } from '@app/hooks/tools/shared/u
 import { useCallback } from 'react';
 import { Rectangle, PDFBounds, constrainCropAreaToPDF, createFullPDFCropArea, roundCropArea, isRectangle } from '@app/utils/cropCoordinates';
 import { DEFAULT_CROP_AREA } from '@app/constants/cropConstants';
+import { validatePageNumbers } from '@app/utils/pageSelection';
 
 export interface CropParameters extends BaseParameters {
   cropArea: Rectangle;
   autoCrop: boolean;
+  /** Pages to crop, e.g. "3", "1,3,5-8" or "all" */
+  pageNumbers: string;
 }
 
 export const defaultParameters: CropParameters = {
   cropArea: DEFAULT_CROP_AREA,
   autoCrop: false,
+  pageNumbers: "all",
 };
 
 export type CropParametersHook = BaseParametersHook<CropParameters> & {
@@ -29,18 +33,24 @@ export type CropParametersHook = BaseParametersHook<CropParameters> & {
   updateCropAreaConstrained: (cropArea: Partial<Rectangle>, pdfBounds?: PDFBounds) => void;
 };
 
+/** Whether these parameters are complete enough to run. */
+export function validateCropParameters(params: CropParameters): boolean {
+  const rect = params.cropArea;
+  // Basic validation - coordinates and dimensions must be positive
+  return (
+    rect.x >= 0 &&
+    rect.y >= 0 &&
+    rect.width > 0 &&
+    rect.height > 0 &&
+    validatePageNumbers(params.pageNumbers)
+  );
+}
+
 export const useCropParameters = (): CropParametersHook => {
   const baseHook = useBaseParameters({
     defaultParameters,
     endpointName: 'crop',
-    validateFn: (params) => {
-      const rect = params.cropArea;
-      // Basic validation - coordinates and dimensions must be positive
-      return rect.x >= 0 &&
-             rect.y >= 0 &&
-             rect.width > 0 &&
-             rect.height > 0;
-    },
+    validateFn: validateCropParameters,
   });
 
   // Get current crop area as CropArea object
@@ -76,7 +86,7 @@ export const useCropParameters = (): CropParametersHook => {
 
     // PDF bounds validation if provided
     if (pdfBounds) {
-      const tolerance = 0.01; // Small tolerance for floating point precision
+      const tolerance = 0.06; // The area is rounded to 0.1, so a full A4 page can end 0.05 outside
       return cropArea.x + cropArea.width <= pdfBounds.actualWidth + tolerance &&
              cropArea.y + cropArea.height <= pdfBounds.actualHeight + tolerance;
     }

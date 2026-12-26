@@ -6,6 +6,7 @@ import { CropParametersHook } from "@app/hooks/tools/crop/useCropParameters";
 import { useSelectedFiles } from "@app/contexts/file/fileHooks";
 import CropAreaSelector from "@app/components/tools/crop/CropAreaSelector";
 import CropCoordinateInputs from "@app/components/tools/crop/CropCoordinateInputs";
+import CropPageSelection from "@app/components/tools/crop/CropPageSelection";
 import { DEFAULT_CROP_AREA } from "@app/constants/cropConstants";
 import { PAGE_SIZES } from "@app/constants/pageSizeConstants";
 import {
@@ -151,6 +152,12 @@ const CropSettings = ({ parameters, disabled = false }: CropSettingsProps) => {
 
   return (
     <Stack gap="md" data-tour="crop-settings">
+      <CropPageSelection
+        value={parameters.parameters.pageNumbers}
+        onChange={(value) => parameters.updateParameter("pageNumbers", value)}
+        disabled={disabled}
+      />
+
       {/* Auto-Crop Checkbox */}
       <Checkbox
         label={t("crop.autoCrop", "Auto-crop whitespace")}

@@ -14,6 +14,9 @@ export interface CompressParameters extends BaseParameters {
   linearize: boolean;
 }
 
+export const MIN_COMPRESSION_LEVEL = 1;
+export const MAX_COMPRESSION_LEVEL = 9;
+
 export const defaultParameters: CompressParameters = {
   compressionLevel: 5,
   grayscale: false,
@@ -26,6 +29,18 @@ export const defaultParameters: CompressParameters = {
   fileSizeUnit: 'MB',
   linearize: false,
 };
+
+/**
+ * Whether a run with these parameters already used the strongest compression. File-size
+ * mode counts: the backend raises the level itself until it meets the target or hits the
+ * maximum, so a run that missed has already been through every level.
+ */
+export function usedStrongestCompression(params: CompressParameters): boolean {
+  return (
+    params.compressionMethod === "filesize" ||
+    params.compressionLevel >= MAX_COMPRESSION_LEVEL
+  );
+}
 
 export type CompressParametersHook = BaseParametersHook<CompressParameters>;
 

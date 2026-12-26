@@ -65,7 +65,8 @@ describe('useMergeOperation', () => {
     ];
     const parameters: MergeParameters = {
       removeDigitalSignature: true,
-      generateTableOfContents: false
+      generateTableOfContents: false,
+      generateTableOfContentsPage: false
     };
 
     const formData = config.buildFormData(parameters, mockFiles);
@@ -79,6 +80,7 @@ describe('useMergeOperation', () => {
     expect(formData.get('sortType')).toBe('orderProvided');
     expect(formData.get('removeCertSign')).toBe('true');
     expect(formData.get('generateToc')).toBe('false');
+    expect(formData.get('generateTocPage')).toBe('false');
   });
 
   test('should return the hook result from useToolOperation', () => {
@@ -102,19 +104,23 @@ describe('useMergeOperation', () => {
     // Test case 1: All options disabled
     const params1: MergeParameters = {
       removeDigitalSignature: false,
-      generateTableOfContents: false
+      generateTableOfContents: false,
+      generateTableOfContentsPage: false
     };
     const formData1 = config.buildFormData(params1, mockFiles);
     expect(formData1.get('removeCertSign')).toBe('false');
     expect(formData1.get('generateToc')).toBe('false');
+    expect(formData1.get('generateTocPage')).toBe('false');
 
     // Test case 2: All options enabled
     const params2: MergeParameters = {
       removeDigitalSignature: true,
-      generateTableOfContents: true
+      generateTableOfContents: true,
+      generateTableOfContentsPage: true
     };
     const formData2 = config.buildFormData(params2, mockFiles);
     expect(formData2.get('removeCertSign')).toBe('true');
     expect(formData2.get('generateToc')).toBe('true');
+    expect(formData2.get('generateTocPage')).toBe('true');
   });
 });

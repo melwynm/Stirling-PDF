@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 
+import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -14,6 +15,7 @@ import org.springframework.web.multipart.MultipartFile;
 import io.github.pixee.security.Filenames;
 import io.swagger.v3.oas.annotations.Operation;
 
+import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -21,8 +23,10 @@ import stirling.software.SPDF.config.swagger.FileResponse;
 import stirling.software.SPDF.config.swagger.StandardPdfResponse;
 import stirling.software.SPDF.controller.api.converters.ConvertPDFToPDFA;
 import stirling.software.SPDF.model.api.misc.AddAttachmentRequest;
+import stirling.software.SPDF.model.api.misc.BatchAttachmentRequest;
 import stirling.software.SPDF.model.api.misc.DeleteAttachmentRequest;
 import stirling.software.SPDF.model.api.misc.ExtractAttachmentsRequest;
+import stirling.software.SPDF.model.api.misc.ExtractSingleAttachmentRequest;
 import stirling.software.SPDF.model.api.misc.ListAttachmentsRequest;
 import stirling.software.SPDF.model.api.misc.RenameAttachmentRequest;
 import stirling.software.SPDF.service.AttachmentServiceInterface;
@@ -32,6 +36,8 @@ import stirling.software.common.service.CustomPDFDocumentFactory;
 import stirling.software.common.util.ExceptionUtils;
 import stirling.software.common.util.GeneralUtils;
 import stirling.software.common.util.WebResponseUtils;
+
+import tools.jackson.databind.ObjectMapper;
 
 @MiscApi
 @Slf4j
@@ -43,6 +49,8 @@ public class AttachmentController {
     private final AttachmentServiceInterface pdfAttachmentService;
 
     private final ConvertPDFToPDFA convertPDFToPDFA;
+
+    private final ObjectMapper objectMapper;
 
     @AutoJobPostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, value = "/add-attachments")
     @StandardPdfResponse
@@ -58,7 +66,8 @@ public class AttachmentController {
 
         validateAttachmentRequest(attachments);
 
-        String originalFileName = Filenames.toSimpleFileName(fileInput.getOriginalFilename());
+        String originalFileName =
+                Filenames.toSimpleFileName(sourceFileName(fileInput, request.getFileId()));
         if (originalFileName == null || originalFileName.isEmpty()) {
             originalFileName = "document";
         }
@@ -94,10 +103,19 @@ public class AttachmentController {
                 return WebResponseUtils.pdfDocToWebResponse(
                         document,
                         GeneralUtils.generateFilename(
-                                Filenames.toSimpleFileName(fileInput.getOriginalFilename()),
+                                Filenames.toSimpleFileName(
+                                        sourceFileName(fileInput, request.getFileId())),
                                 "_with_attachments.pdf"));
             }
         }
+    }
+
+    /**
+     * Output filename source for fileId-based requests, where no upload exists to name the result
+     * after. Mirrors the null-safe handling in extractAttachments.
+     */
+    private static String sourceFileName(MultipartFile fileInput, String fileId) {
+        return fileInput != null ? fileInput.getOriginalFilename() : fileId;
     }
 
     private void validateAttachmentRequest(List<MultipartFile> attachments) {
@@ -210,7 +228,8 @@ public class AttachmentController {
             return WebResponseUtils.pdfDocToWebResponse(
                     document,
                     GeneralUtils.generateFilename(
-                            Filenames.toSimpleFileName(fileInput.getOriginalFilename()),
+                            Filenames.toSimpleFileName(
+                                    sourceFileName(fileInput, request.getFileId())),
                             "_attachment_renamed.pdf"));
         }
     }
@@ -239,8 +258,140 @@ public class AttachmentController {
             return WebResponseUtils.pdfDocToWebResponse(
                     document,
                     GeneralUtils.generateFilename(
-                            Filenames.toSimpleFileName(fileInput.getOriginalFilename()),
+                            Filenames.toSimpleFileName(
+                                    sourceFileName(fileInput, request.getFileId())),
                             "_attachment_deleted.pdf"));
         }
+    }
+
+    @AutoJobPostMapping(
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
+            value = "/extract-single-attachment")
+    @FileResponse(description = "The attached file, in its own format")
+    @Operation(
+            summary = "Extract a single attachment from PDF",
+            description =
+                    "This endpoint extracts a single embedded attachment from a PDF by name. Input:PDF Output:BIN Type:SISO")
+    public ResponseEntity<byte[]> extractSingleAttachment(
+            @ModelAttribute ExtractSingleAttachmentRequest request) throws IOException {
+        String attachmentName = request.getAttachmentName();
+        if (attachmentName == null || attachmentName.isBlank()) {
+            throw ExceptionUtils.createIllegalArgumentException(
+                    "error.attachmentNameRequired", "Attachment name cannot be null or empty");
+        }
+
+        try (PDDocument document = pdfDocumentFactory.load(request, true)) {
+            Optional<byte[]> extracted =
+                    pdfAttachmentService.extractSingleAttachment(document, attachmentName);
+
+            if (extracted.isEmpty()) {
+                throw ExceptionUtils.createIllegalArgumentException(
+                        "error.attachmentNotFound",
+                        "Attachment ''{0}'' not found in the provided PDF",
+                        attachmentName);
+            }
+
+            String simpleName = Filenames.toSimpleFileName(attachmentName);
+            return WebResponseUtils.bytesToWebResponse(
+                    extracted.get(), simpleName, MediaType.APPLICATION_OCTET_STREAM);
+        }
+    }
+
+    @AutoJobPostMapping(
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
+            value = "/batch-process-attachments")
+    @StandardPdfResponse
+    @Operation(
+            summary = "Batch process attachments in PDF",
+            description =
+                    "This endpoint applies batch renames, deletions, and additions to PDF attachments in a single pass. Unknown rename or delete targets are skipped, so re-list attachments afterwards to see the result. Input:PDF Output:PDF Type:MISO")
+    public ResponseEntity<byte[]> batchProcessAttachments(
+            @ModelAttribute BatchAttachmentRequest request) throws Exception {
+        MultipartFile fileInput = request.getFileInput();
+        String opsJson = request.getOpsJson();
+        List<MultipartFile> additions = request.getAttachments();
+        boolean convertToPdfA3b = request.isConvertToPdfA3b();
+
+        if (additions != null && !additions.isEmpty()) {
+            validateAttachmentRequest(additions);
+        }
+
+        BatchOpsData opsData = null;
+        if (opsJson != null && !opsJson.isBlank()) {
+            opsData = objectMapper.readValue(opsJson, BatchOpsData.class);
+        }
+
+        try (PDDocument document = pdfDocumentFactory.load(request, false)) {
+            if (opsData != null) {
+                if (opsData.getDeletions() != null) {
+                    for (String delName : opsData.getDeletions()) {
+                        try {
+                            pdfAttachmentService.deleteAttachment(document, delName);
+                        } catch (IOException | RuntimeException e) {
+                            log.warn("Batch deletion of '{}' skipped: {}", delName, e.getMessage());
+                        }
+                    }
+                }
+                if (opsData.getRenames() != null) {
+                    for (RenameOp renameOp : opsData.getRenames()) {
+                        if (renameOp.getOldName() != null && renameOp.getNewName() != null) {
+                            try {
+                                pdfAttachmentService.renameAttachment(
+                                        document, renameOp.getOldName(), renameOp.getNewName());
+                            } catch (IOException | RuntimeException e) {
+                                log.warn(
+                                        "Batch rename from '{}' to '{}' skipped: {}",
+                                        renameOp.getOldName(),
+                                        renameOp.getNewName(),
+                                        e.getMessage());
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (additions != null && !additions.isEmpty()) {
+                pdfAttachmentService.addAttachment(document, additions);
+            }
+
+            String originalFileName =
+                    Filenames.toSimpleFileName(sourceFileName(fileInput, request.getFileId()));
+            if (originalFileName == null || originalFileName.isEmpty()) {
+                originalFileName = "document";
+            }
+            String baseFileName =
+                    originalFileName.contains(".")
+                            ? originalFileName.substring(0, originalFileName.lastIndexOf('.'))
+                            : originalFileName;
+
+            if (convertToPdfA3b) {
+                byte[] pdfaBytes = convertPDFToPDFA.convertPDDocumentToPDFA(document, "pdfa-3b");
+                try (PDDocument pdfaDocument = Loader.loadPDF(pdfaBytes)) {
+                    convertPDFToPDFA.ensureEmbeddedFileCompliance(pdfaDocument);
+                    ConvertPDFToPDFA.fixType1FontCharSet(pdfaDocument);
+                    String outputFilename = baseFileName + "_attachments_modified_PDFA-3b.pdf";
+                    return WebResponseUtils.pdfDocToWebResponse(pdfaDocument, outputFilename);
+                }
+            } else {
+                return WebResponseUtils.pdfDocToWebResponse(
+                        document,
+                        GeneralUtils.generateFilename(
+                                Filenames.toSimpleFileName(
+                                        sourceFileName(fileInput, request.getFileId())),
+                                "_attachments_modified.pdf"));
+            }
+        }
+    }
+
+    @Data
+    public static class BatchOpsData {
+        private List<RenameOp> renames;
+        private List<String> deletions;
+    }
+
+    @Data
+    public static class RenameOp {
+        private String oldName;
+        private String newName;
     }
 }

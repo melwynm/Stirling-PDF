@@ -15,6 +15,7 @@ const buildFormData = (parameters: MergeParameters, files: File[]): FormData => 
   formData.append("sortType", "orderProvided"); // Always use orderProvided since UI handles sorting
   formData.append("removeCertSign", (parameters.removeDigitalSignature ?? false).toString());
   formData.append("generateToc", (parameters.generateTableOfContents ?? false).toString());
+  formData.append("generateTocPage", (parameters.generateTableOfContentsPage ?? false).toString());
 
   return formData;
 };

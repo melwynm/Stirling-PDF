@@ -1,9 +1,15 @@
-import { describe, expect, test } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
-import { useAdjustPageScaleParameters, defaultParameters, PageSize, AdjustPageScaleParametersHook } from '@app/hooks/tools/adjustPageScale/useAdjustPageScaleParameters';
+import { describe, expect, test } from "vitest";
+import { renderHook, act } from "@testing-library/react";
+import {
+  useAdjustPageScaleParameters,
+  defaultParameters,
+  PageSize,
+  AdjustPageScaleParametersHook,
+  convertCustomSide,
+} from "@app/hooks/tools/adjustPageScale/useAdjustPageScaleParameters";
 
-describe('useAdjustPageScaleParameters', () => {
-  test('should initialize with default parameters', () => {
+describe("useAdjustPageScaleParameters", () => {
+  test("should initialize with default parameters", () => {
     const { result } = renderHook(() => useAdjustPageScaleParameters());
 
     expect(result.current.parameters).toStrictEqual(defaultParameters);
@@ -12,13 +18,15 @@ describe('useAdjustPageScaleParameters', () => {
   });
 
   test.each([
-    { paramName: 'scaleFactor' as const, value: 0.5 },
-    { paramName: 'scaleFactor' as const, value: 2.0 },
-    { paramName: 'scaleFactor' as const, value: 10.0 },
-    { paramName: 'pageSize' as const, value: PageSize.A4 },
-    { paramName: 'pageSize' as const, value: PageSize.LETTER },
-    { paramName: 'pageSize' as const, value: PageSize.LEGAL },
-  ])('should update parameter $paramName to $value', ({ paramName, value }) => {
+    { paramName: "scaleFactor" as const, value: 0.5 },
+    { paramName: "scaleFactor" as const, value: 2.0 },
+    { paramName: "scaleFactor" as const, value: 10.0 },
+    { paramName: "pageSize" as const, value: PageSize.A4 },
+    { paramName: "pageSize" as const, value: PageSize.LETTER },
+    { paramName: "pageSize" as const, value: PageSize.LEGAL },
+    { paramName: "orientation" as const, value: "LANDSCAPE" as const },
+    { paramName: "orientation" as const, value: "PORTRAIT" as const },
+  ])("should update parameter $paramName to $value", ({ paramName, value }) => {
     const { result } = renderHook(() => useAdjustPageScaleParameters());
 
     act(() => {
@@ -82,7 +90,41 @@ describe('useAdjustPageScaleParameters', () => {
       expected: true
     },
     {
-      description: 'with invalid scale factor 0',
+      description: "with custom page size missing a width",
+      setup: (hook: AdjustPageScaleParametersHook) => {
+        hook.updateParameter("pageSize", PageSize.CUSTOM);
+        hook.updateParameter("customWidth", 0);
+      },
+      expected: false,
+    },
+    {
+      description: "with custom page size over 200 inches",
+      setup: (hook: AdjustPageScaleParametersHook) => {
+        hook.updateParameter("pageSize", PageSize.CUSTOM);
+        hook.updateParameter("customUnit", "in");
+        hook.updateParameter("customWidth", 200.01);
+      },
+      expected: false,
+    },
+    {
+      description: "with custom page size at 200 inches",
+      setup: (hook: AdjustPageScaleParametersHook) => {
+        hook.updateParameter("pageSize", PageSize.CUSTOM);
+        hook.updateParameter("customUnit", "mm");
+        hook.updateParameter("customWidth", 5080);
+      },
+      expected: true,
+    },
+    {
+      description: "with custom page size under 3 points",
+      setup: (hook: AdjustPageScaleParametersHook) => {
+        hook.updateParameter("pageSize", PageSize.CUSTOM);
+        hook.updateParameter("customHeight", 1);
+      },
+      expected: false,
+    },
+    {
+      description: "with invalid scale factor 0",
       setup: (hook: AdjustPageScaleParametersHook) => {
         hook.updateParameter('scaleFactor', 0);
       },
@@ -138,5 +180,26 @@ describe('useAdjustPageScaleParameters', () => {
       result.current.updateParameter('scaleFactor', 0);
     });
     expect(result.current.validateParameters()).toBe(false);
+  });
+});
+
+describe("convertCustomSide", () => {
+  test.each([
+    { value: 210, from: "mm" as const, to: "in" as const, expected: 8.27 },
+    { value: 210, from: "mm" as const, to: "cm" as const, expected: 21 },
+    { value: 8.5, from: "in" as const, to: "mm" as const, expected: 215.9 },
+  ])(
+    "converts $value $from to $expected $to",
+    ({ value, from, to, expected }) => {
+      expect(convertCustomSide(value, from, to)).toBe(expected);
+    },
+  );
+
+  test("clamps a rounded result that falls below the target unit's minimum", () => {
+    expect(convertCustomSide(1.06, "mm", "in")).toBe(0.05);
+  });
+
+  test("leaves a missing side missing", () => {
+    expect(convertCustomSide(0, "mm", "in")).toBe(0);
   });
 });

@@ -93,8 +93,8 @@ const AddStamp = ({ onPreviewFile, onComplete, onError }: BaseToolProps) => {
       isVisible: hasFiles || hasResults,
       content: (
         <Stack gap="md" justify="space-between">
-          {/* Mode toggle: Quick grid vs Custom drag - only show for image stamps */}
-          {params.parameters.stampType === 'image' && (
+          {/* Mode toggle: Quick grid vs Custom drag - only for stamps placed by box */}
+          {params.parameters.stampType !== 'text' && (
             <ButtonSelector
               value={quickPositionModeSelected ? 'quick' : 'custom'}
               onChange={(v: 'quick' | 'custom') => {
@@ -112,16 +112,28 @@ const AddStamp = ({ onPreviewFile, onComplete, onError }: BaseToolProps) => {
             />
           )}
 
-          {params.parameters.stampType === 'image' && customPositionModeSelected && (
-            <div className={styles.informationContainer}>
-              <Text className={styles.informationText}>{t('AddStampRequest.customPosition', 'Drag the stamp to the desired location in the preview window.')}</Text>
-            </div>
-          )}
-          {params.parameters.stampType === 'image' && !customPositionModeSelected && (
-            <div className={styles.informationContainer}>
-              <Text className={styles.informationText}>{t('AddStampRequest.quickPosition', 'Select a position on the page to place the stamp.')}</Text>
-            </div>
-          )}
+          {params.parameters.stampType !== "text" &&
+            customPositionModeSelected && (
+              <div className={styles.informationContainer}>
+                <Text className={styles.informationText}>
+                  {t(
+                    "AddStampRequest.customPosition",
+                    "Drag the stamp to the desired location in the preview window.",
+                  )}
+                </Text>
+              </div>
+            )}
+          {params.parameters.stampType !== "text" &&
+            !customPositionModeSelected && (
+              <div className={styles.informationContainer}>
+                <Text className={styles.informationText}>
+                  {t(
+                    "AddStampRequest.quickPosition",
+                    "Select a position on the page to place the stamp.",
+                  )}
+                </Text>
+              </div>
+            )}
 
           <StampPositionFormattingSettings
             parameters={params.parameters}
@@ -133,8 +145,10 @@ const AddStamp = ({ onPreviewFile, onComplete, onError }: BaseToolProps) => {
           <ObscuredOverlay
             obscured={
               accordion.currentStep === AddStampStep.POSITION_FORMATTING &&
-              ((params.parameters.stampType === 'text' && params.parameters.stampText.trim().length === 0) ||
-               (params.parameters.stampType === 'image' && !params.parameters.stampImage))
+              ((params.parameters.stampType !== "image" &&
+                params.parameters.stampText.trim().length === 0) ||
+                (params.parameters.stampType === "image" &&
+                  !params.parameters.stampImage))
             }
             overlayMessage={
               <Text size="sm" c="white" fw={600}>

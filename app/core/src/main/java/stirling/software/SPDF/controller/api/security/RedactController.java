@@ -502,12 +502,13 @@ public class RedactController {
             operationId = "redactPdfAuto",
             description =
                     "This endpoint automatically redacts text from a PDF file based on specified patterns. "
-                            + "Users can provide text patterns to redact, with options for regex and whole word matching. "
+                            + "Users can provide text patterns to redact, with options for regex, whole word and case-sensitive matching. "
                             + "Input:PDF Output:PDF Type:SISO")
     public ResponseEntity<byte[]> redactPdf(@ModelAttribute RedactPdfRequest request) {
         String[] listOfText = request.getListOfText().split("\n");
         boolean useRegex = Boolean.TRUE.equals(request.getUseRegex());
         boolean wholeWordSearchBool = Boolean.TRUE.equals(request.getWholeWordSearch());
+        boolean caseSensitive = Boolean.TRUE.equals(request.getCaseSensitive());
 
         if (listOfText.length == 0 || (listOfText.length == 1 && listOfText[0].trim().isEmpty())) {
             throw ExceptionUtils.createIllegalArgumentException(
@@ -532,7 +533,8 @@ public class RedactController {
             }
 
             Map<Integer, List<PDFText>> allFoundTextsByPage =
-                    findTextToRedact(document, listOfText, useRegex, wholeWordSearchBool);
+                    findTextToRedact(
+                            document, listOfText, useRegex, wholeWordSearchBool, caseSensitive);
 
             int totalMatches = allFoundTextsByPage.values().stream().mapToInt(List::size).sum();
             log.info(
@@ -569,7 +571,8 @@ public class RedactController {
                                 allFoundTextsByPage,
                                 listOfText,
                                 useRegex,
-                                wholeWordSearchBool);
+                                wholeWordSearchBool,
+                                caseSensitive);
             } catch (Exception e) {
                 log.warn(
                         "Text replacement redaction failed, falling back to box-only mode: {}",
@@ -585,7 +588,11 @@ public class RedactController {
 
                 allFoundTextsByPage =
                         findTextToRedact(
-                                fallbackDocument, listOfText, useRegex, wholeWordSearchBool);
+                                fallbackDocument,
+                                listOfText,
+                                useRegex,
+                                wholeWordSearchBool,
+                                caseSensitive);
 
                 byte[] pdfContent =
                         finalizeRedaction(
@@ -649,7 +656,11 @@ public class RedactController {
     }
 
     private Map<Integer, List<PDFText>> findTextToRedact(
-            PDDocument document, String[] listOfText, boolean useRegex, boolean wholeWordSearch) {
+            PDDocument document,
+            String[] listOfText,
+            boolean useRegex,
+            boolean wholeWordSearch,
+            boolean caseSensitive) {
         Map<Integer, List<PDFText>> allFoundTextsByPage = new HashMap<>();
 
         for (String text : listOfText) {
@@ -663,7 +674,8 @@ public class RedactController {
                     wholeWordSearch);
 
             try {
-                TextFinder textFinder = new TextFinder(text, useRegex, wholeWordSearch);
+                TextFinder textFinder =
+                        new TextFinder(text, useRegex, wholeWordSearch, caseSensitive);
                 textFinder.getText(document);
 
                 List<PDFText> foundTexts = textFinder.getFoundTexts();
@@ -695,7 +707,8 @@ public class RedactController {
             Map<Integer, List<PDFText>> allFoundTextsByPage,
             String[] listOfText,
             boolean useRegex,
-            boolean wholeWordSearchBool) {
+            boolean wholeWordSearchBool,
+            boolean caseSensitive) {
         if (allFoundTextsByPage.isEmpty()) {
             return false;
         }
@@ -719,7 +732,12 @@ public class RedactController {
                 pageCount++;
                 List<Object> filteredTokens =
                         createTokensWithoutTargetText(
-                                document, page, allSearchTerms, useRegex, wholeWordSearchBool);
+                                document,
+                                page,
+                                allSearchTerms,
+                                useRegex,
+                                wholeWordSearchBool,
+                                caseSensitive);
                 writeFilteredContentStream(document, page, filteredTokens);
             }
             log.info("Successfully performed text replacement redaction on {} pages.", pageCount);
@@ -817,6 +835,18 @@ public class RedactController {
             boolean useRegex,
             boolean wholeWordSearch)
             throws IOException {
+        return createTokensWithoutTargetText(
+                document, page, targetWords, useRegex, wholeWordSearch, false);
+    }
+
+    List<Object> createTokensWithoutTargetText(
+            PDDocument document,
+            PDPage page,
+            Set<String> targetWords,
+            boolean useRegex,
+            boolean wholeWordSearch,
+            boolean caseSensitive)
+            throws IOException {
 
         PDFStreamParser parser = new PDFStreamParser(page);
         List<Object> tokens = new ArrayList<>();
@@ -827,7 +857,8 @@ public class RedactController {
 
         PDResources resources = page.getResources();
         if (resources != null) {
-            processPageXObjects(document, resources, targetWords, useRegex, wholeWordSearch);
+            processPageXObjects(
+                    document, resources, targetWords, useRegex, wholeWordSearch, caseSensitive);
         }
 
         List<TextSegment> textSegments = extractTextSegments(page, tokens);
@@ -835,7 +866,7 @@ public class RedactController {
         String completeText = buildCompleteText(textSegments);
 
         List<MatchRange> matches =
-                findAllMatches(completeText, targetWords, useRegex, wholeWordSearch);
+                findAllMatches(completeText, targetWords, useRegex, wholeWordSearch, caseSensitive);
 
         return applyRedactionsToTokens(tokens, textSegments, matches);
     }
@@ -845,13 +876,20 @@ public class RedactController {
             PDResources resources,
             Set<String> targetWords,
             boolean useRegex,
-            boolean wholeWordSearch) {
+            boolean wholeWordSearch,
+            boolean caseSensitive) {
 
         for (COSName xobjName : resources.getXObjectNames()) {
             try {
                 PDXObject xobj = resources.getXObject(xobjName);
                 if (xobj instanceof PDFormXObject formXObj) {
-                    processFormXObject(document, formXObj, targetWords, useRegex, wholeWordSearch);
+                    processFormXObject(
+                            document,
+                            formXObj,
+                            targetWords,
+                            useRegex,
+                            wholeWordSearch,
+                            caseSensitive);
                     log.debug("Processed Form XObject: {}", xobjName.getName());
                 }
             } catch (Exception e) {
@@ -934,12 +972,13 @@ public class RedactController {
             String completeText,
             Set<String> targetWords,
             boolean useRegex,
-            boolean wholeWordSearch) {
+            boolean wholeWordSearch,
+            boolean caseSensitive) {
 
         // Use the new utility for creating optimized patterns
         List<Pattern> patterns =
                 TextFinderUtils.createOptimizedSearchPatterns(
-                        targetWords, useRegex, wholeWordSearch);
+                        targetWords, useRegex, wholeWordSearch, caseSensitive);
 
         return patterns.stream()
                 .flatMap(
@@ -1577,7 +1616,8 @@ public class RedactController {
             PDFormXObject formXObject,
             Set<String> targetWords,
             boolean useRegex,
-            boolean wholeWordSearch) {
+            boolean wholeWordSearch,
+            boolean caseSensitive) {
 
         try {
             PDResources xobjResources = formXObject.getResources();
@@ -1589,7 +1629,12 @@ public class RedactController {
                 PDXObject nestedXObj = xobjResources.getXObject(xobjName);
                 if (nestedXObj instanceof PDFormXObject nestedFormXObj) {
                     processFormXObject(
-                            document, nestedFormXObj, targetWords, useRegex, wholeWordSearch);
+                            document,
+                            nestedFormXObj,
+                            targetWords,
+                            useRegex,
+                            wholeWordSearch,
+                            caseSensitive);
                 }
             }
 
@@ -1604,7 +1649,8 @@ public class RedactController {
             String completeText = buildCompleteText(textSegments);
 
             List<MatchRange> matches =
-                    findAllMatches(completeText, targetWords, useRegex, wholeWordSearch);
+                    findAllMatches(
+                            completeText, targetWords, useRegex, wholeWordSearch, caseSensitive);
 
             if (!matches.isEmpty()) {
                 List<Object> redactedTokens =

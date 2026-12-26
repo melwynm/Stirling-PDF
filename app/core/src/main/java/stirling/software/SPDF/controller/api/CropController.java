@@ -5,8 +5,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.BitSet;
 import java.util.List;
 
+import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.multipdf.LayerUtility;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -126,6 +128,17 @@ public class CropController {
         return endpointConfiguration.isGroupEnabled("Ghostscript");
     }
 
+    private static BitSet pageSelection(CropPdfForm request, PDDocument document) {
+        BitSet selected = new BitSet(document.getNumberOfPages());
+        request.getPageNumbersList(document, false).forEach(selected::set);
+        String pageNumbers = request.getPageNumbers();
+        if (selected.isEmpty() && pageNumbers != null && !pageNumbers.isBlank()) {
+            throw new IllegalArgumentException(
+                    "pageNumbers '" + pageNumbers + "' does not select any page");
+        }
+        return selected;
+    }
+
     @AutoJobPostMapping(value = "/crop", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @StandardPdfResponse
     @Operation(
@@ -162,8 +175,14 @@ public class CropController {
                 PDFRenderer renderer = new PDFRenderer(sourceDocument);
                 renderer.setSubsamplingAllowed(true); // Enable subsampling to reduce memory usage
                 LayerUtility layerUtility = new LayerUtility(newDocument);
+                BitSet pagesToCrop = pageSelection(request, sourceDocument);
 
                 for (int i = 0; i < sourceDocument.getNumberOfPages(); i++) {
+                    if (!pagesToCrop.get(i)) {
+                        copyPage(sourceDocument, i, newDocument);
+                        continue;
+                    }
+
                     PDPage sourcePage = sourceDocument.getPage(i);
                     PDRectangle mediaBox = sourcePage.getMediaBox();
 
@@ -218,8 +237,14 @@ public class CropController {
                     pdfDocumentFactory.createNewDocumentBasedOnOldDocument(sourceDocument)) {
                 int totalPages = sourceDocument.getNumberOfPages();
                 LayerUtility layerUtility = new LayerUtility(newDocument);
+                BitSet pagesToCrop = pageSelection(request, sourceDocument);
 
                 for (int i = 0; i < totalPages; i++) {
+                    if (!pagesToCrop.get(i)) {
+                        copyPage(sourceDocument, i, newDocument);
+                        continue;
+                    }
+
                     PDPage sourcePage = sourceDocument.getPage(i);
 
                     // Create a new page with the size of the source page
@@ -271,30 +296,62 @@ public class CropController {
 
     private ResponseEntity<byte[]> cropWithGhostscript(@ModelAttribute CropPdfForm request)
             throws IOException {
-        Path tempInputFile = null;
-        Path tempOutputFile = null;
-
         try (PDDocument sourceDocument = pdfDocumentFactory.load(request)) {
-            for (int i = 0; i < sourceDocument.getNumberOfPages(); i++) {
-                PDPage page = sourceDocument.getPage(i);
-                PDRectangle cropBox =
-                        new PDRectangle(
-                                request.getX(),
-                                request.getY(),
-                                request.getWidth(),
-                                request.getHeight());
-                page.setCropBox(cropBox);
+            BitSet pagesToCrop = pageSelection(request, sourceDocument);
+            PDRectangle cropBox =
+                    new PDRectangle(
+                            request.getX(),
+                            request.getY(),
+                            request.getWidth(),
+                            request.getHeight());
+            String outputFilename =
+                    GeneralUtils.generateFilename(
+                            request.getFileInput().getOriginalFilename(), "_cropped.pdf");
+
+            if (pagesToCrop.cardinality() == sourceDocument.getNumberOfPages()) {
+                sourceDocument.getPages().forEach(page -> page.setCropBox(cropBox));
+                return WebResponseUtils.bytesToWebResponse(
+                        runGhostscript(sourceDocument), outputFilename);
             }
 
-            tempInputFile = Files.createTempFile(TEMP_INPUT_PREFIX, PDF_EXTENSION);
+            // Ghostscript only sees the pages to crop, so it can't alter the others
+            try (PDDocument selectedDocument = new PDDocument()) {
+                for (int i = pagesToCrop.nextSetBit(0); i >= 0; i = pagesToCrop.nextSetBit(i + 1)) {
+                    selectedDocument.importPage(sourceDocument.getPage(i)).setCropBox(cropBox);
+                }
+                byte[] cropped = runGhostscript(selectedDocument);
+                try (PDDocument croppedDocument = Loader.loadPDF(cropped);
+                        PDDocument mergedDocument =
+                                pdfDocumentFactory.createNewDocumentBasedOnOldDocument(
+                                        sourceDocument)) {
+                    int croppedIndex = 0;
+                    for (int i = 0; i < sourceDocument.getNumberOfPages(); i++) {
+                        if (pagesToCrop.get(i)) {
+                            mergedDocument.importPage(croppedDocument.getPage(croppedIndex++));
+                        } else {
+                            copyPage(sourceDocument, i, mergedDocument);
+                        }
+                    }
+                    return WebResponseUtils.pdfDocToWebResponse(mergedDocument, outputFilename);
+                }
+            }
+        }
+    }
+
+    private static void copyPage(PDDocument source, int index, PDDocument target)
+            throws IOException {
+        PDPage page = source.getPage(index);
+        PDPage imported = target.importPage(page);
+        imported.setResources(page.getResources());
+    }
+
+    private static byte[] runGhostscript(PDDocument document) throws IOException {
+        Path tempInputFile = Files.createTempFile(TEMP_INPUT_PREFIX, PDF_EXTENSION);
+        Path tempOutputFile = null;
+        try {
             tempOutputFile = Files.createTempFile(TEMP_OUTPUT_PREFIX, PDF_EXTENSION);
+            document.save(tempInputFile.toFile());
 
-            // Save the source document with crop boxes
-            sourceDocument.save(tempInputFile.toFile());
-
-            // Execute Ghostscript to process the crop boxes
-            ProcessExecutor processExecutor =
-                    ProcessExecutor.getInstance(ProcessExecutor.Processes.GHOSTSCRIPT);
             List<String> command =
                     List.of(
                             "gs",
@@ -303,23 +360,15 @@ public class CropController {
                             "-o",
                             tempOutputFile.toString(),
                             tempInputFile.toString());
+            ProcessExecutor.getInstance(ProcessExecutor.Processes.GHOSTSCRIPT)
+                    .runCommandWithOutputHandling(command);
 
-            processExecutor.runCommandWithOutputHandling(command);
-
-            byte[] pdfContent = Files.readAllBytes(tempOutputFile);
-
-            return WebResponseUtils.bytesToWebResponse(
-                    pdfContent,
-                    GeneralUtils.generateFilename(
-                            request.getFileInput().getOriginalFilename(), "_cropped.pdf"));
-
+            return Files.readAllBytes(tempOutputFile);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw ExceptionUtils.createProcessingInterruptedException("Ghostscript", e);
         } finally {
-            if (tempInputFile != null) {
-                Files.deleteIfExists(tempInputFile);
-            }
+            Files.deleteIfExists(tempInputFile);
             if (tempOutputFile != null) {
                 Files.deleteIfExists(tempOutputFile);
             }

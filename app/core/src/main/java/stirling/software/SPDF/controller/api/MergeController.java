@@ -38,6 +38,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import stirling.software.SPDF.config.swagger.StandardPdfResponse;
 import stirling.software.SPDF.model.api.general.MergePdfsRequest;
+import stirling.software.SPDF.utils.MergeContentsPages;
 import stirling.software.common.annotations.AutoJobPostMapping;
 import stirling.software.common.annotations.api.GeneralApi;
 import stirling.software.common.service.CustomPDFDocumentFactory;
@@ -320,6 +321,7 @@ public class MergeController {
             PDFMergerUtility mergerUtility = new PDFMergerUtility();
             long totalSize = 0;
             List<Integer> invalidIndexes = new ArrayList<>();
+            List<MergeContentsPages.Entry> contents = new ArrayList<>();
             for (int index = 0; index < files.length; index++) {
                 MultipartFile multipartFile = files[index];
                 totalSize += multipartFile.getSize();
@@ -330,8 +332,12 @@ public class MergeController {
 
                 // Pre-validate each PDF so we can report which one(s) are broken
                 // Use the original MultipartFile to avoid deleting the tempFile during validation
-                try (PDDocument ignored = pdfDocumentFactory.load(multipartFile)) {
-                    // OK
+                try (PDDocument document = pdfDocumentFactory.load(multipartFile)) {
+                    contents.add(
+                            new MergeContentsPages.Entry(
+                                    GeneralUtils.removeExtension(
+                                            multipartFile.getOriginalFilename()),
+                                    document.getNumberOfPages()));
                 } catch (IOException e) {
                     ExceptionUtils.logException("PDF pre-validate", e);
                     invalidIndexes.add(index);
@@ -376,6 +382,11 @@ public class MergeController {
                 // Add table of contents if generateToc is true
                 if (generateToc && files.length > 0) {
                     addTableOfContents(mergedDocument, files);
+                }
+
+                // Bookmarks point at page objects, so they survive pages being put in front
+                if (request.isGenerateTocPage() && !contents.isEmpty()) {
+                    MergeContentsPages.insert(mergedDocument, contents);
                 }
 
                 // Save the modified document to a temporary file

@@ -14,6 +14,7 @@ export const buildRedactFormData = (parameters: RedactParameters, file: File): F
     formData.append("listOfText", parameters.wordsToRedact.join('\n'));
     formData.append("useRegex", parameters.useRegex.toString());
     formData.append("wholeWordSearch", parameters.wholeWordSearch.toString());
+    formData.append("caseSensitive", parameters.caseSensitive.toString());
     formData.append("redactColor", parameters.redactColor.replace('#', ''));
     formData.append("customPadding", parameters.customPadding.toString());
     formData.append("convertPDFToImage", parameters.convertPDFToImage.toString());

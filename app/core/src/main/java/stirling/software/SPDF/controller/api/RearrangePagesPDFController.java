@@ -6,8 +6,11 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDDocumentCatalog;
 import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.interactive.form.PDAcroForm;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -26,6 +29,7 @@ import stirling.software.common.annotations.AutoJobPostMapping;
 import stirling.software.common.annotations.api.GeneralApi;
 import stirling.software.common.service.CustomPDFDocumentFactory;
 import stirling.software.common.util.ExceptionUtils;
+import stirling.software.common.util.FormUtils;
 import stirling.software.common.util.GeneralUtils;
 import stirling.software.common.util.WebResponseUtils;
 
@@ -64,6 +68,7 @@ public class RearrangePagesPDFController {
                 int pageIndex = pagesToRemove.get(i);
                 document.removePage(pageIndex);
             }
+            FormUtils.pruneOrphanedFormFields(document);
             return WebResponseUtils.pdfDocToWebResponse(
                     document,
                     GeneralUtils.generateFilename(
@@ -150,6 +155,20 @@ public class RearrangePagesPDFController {
         return newPageOrder;
     }
 
+    private List<Integer> oddEvenMerge(int totalPages) {
+        // Inverse of oddEvenSplit: interleave the second half of the document
+        // back between the first half (0, half, 1, half+1, ...).
+        List<Integer> newPageOrder = new ArrayList<>();
+        int half = (totalPages + 1) / 2;
+        for (int i = 0; i < half; i++) {
+            newPageOrder.add(i);
+            if (i + half < totalPages) {
+                newPageOrder.add(i + half);
+            }
+        }
+        return newPageOrder;
+    }
+
     private List<Integer> duplicate(int totalPages, String pageOrder) {
         List<Integer> newPageOrder = new ArrayList<>();
         int duplicateCount;
@@ -198,6 +217,7 @@ public class RearrangePagesPDFController {
                 case BOOKLET_SORT -> bookletSort(totalPages);
                 case SIDE_STITCH_BOOKLET_SORT -> sideStitchBooklet(totalPages);
                 case ODD_EVEN_SPLIT -> oddEvenSplit(totalPages);
+                case ODD_EVEN_MERGE -> oddEvenMerge(totalPages);
                 case REMOVE_FIRST -> removeFirst(totalPages);
                 case REMOVE_LAST -> removeLast(totalPages);
                 case REMOVE_FIRST_AND_LAST -> removeFirstAndLast(totalPages);
@@ -259,6 +279,18 @@ public class RearrangePagesPDFController {
                     // Add the pages in the new order
                     for (PDPage page : newPages) {
                         rearrangedDocument.addPage(page);
+                    }
+
+                    PDDocumentCatalog sourceCatalog = document.getDocumentCatalog();
+                    if (sourceCatalog != null) {
+                        PDAcroForm sourceForm = sourceCatalog.getAcroForm(null);
+                        if (sourceForm != null) {
+                            rearrangedDocument
+                                    .getDocumentCatalog()
+                                    .getCOSObject()
+                                    .setItem(COSName.ACRO_FORM, sourceForm.getCOSObject());
+                            FormUtils.pruneOrphanedFormFields(rearrangedDocument);
+                        }
                     }
 
                     return WebResponseUtils.pdfDocToWebResponse(

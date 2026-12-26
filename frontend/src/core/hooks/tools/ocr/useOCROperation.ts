@@ -48,6 +48,7 @@ export const buildOCRFormData = (parameters: OCRParameters, file: File): FormDat
   const options = parameters.additionalOptions || [];
   formData.append('sidecar', options.includes('sidecar').toString());
   formData.append('deskew', options.includes('deskew').toString());
+  formData.append('rotatePages', options.includes('rotatePages').toString());
   formData.append('clean', options.includes('clean').toString());
   formData.append('cleanFinal', options.includes('cleanFinal').toString());
   formData.append('removeImagesAfter', options.includes('removeImagesAfter').toString());

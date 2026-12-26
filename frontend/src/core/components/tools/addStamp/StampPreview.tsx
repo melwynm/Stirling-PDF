@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AddStampParameters } from '@app/components/tools/addStamp/useAddStampParameters';
+import { QRCodeSVG } from 'qrcode.react';
+import { Text } from '@mantine/core';
+import { useTranslation } from 'react-i18next';
+import { AddStampParameters, isQrContentWithinLimit } from '@app/components/tools/addStamp/useAddStampParameters';
 import { pdfWorkerManager } from '@app/services/pdfWorkerManager';
 import { useThumbnailGeneration } from '@app/hooks/useThumbnailGeneration';
 import { A4_ASPECT_RATIO, getFirstSelectedPage, getFontFamily, computeStampPreviewStyle, getAlphabetPreviewScale } from '@app/components/tools/addStamp/StampPreviewUtils';
@@ -15,6 +18,7 @@ type Props = {
 
 export default function StampPreview({ parameters, onParameterChange, file, showQuickGrid }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const { t } = useTranslation();
   const [containerSize, setContainerSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
   const [imageMeta, setImageMeta] = useState<{ url: string; width: number; height: number } | null>(null);
   const [pageSize, setPageSize] = useState<{ widthPts: number; heightPts: number } | null>(null);
@@ -318,6 +322,43 @@ export default function StampPreview({ parameters, onParameterChange, file, show
             {itemHandles}
           </div>
         )}
+
+        {parameters.stampType === "qr" &&
+          isQrContentWithinLimit(parameters.stampText) && (
+            <div
+              className={`${styles.stampItem} ${showQuickGrid ? styles.stampItemGridMode : styles.stampItemDraggable}`}
+              style={style.item}
+              onPointerDown={(e) => handlePointerDown(e, "move")}
+              data-user-content-preview=""
+            >
+              <QRCodeSVG
+                value={parameters.stampText}
+                level="M"
+                marginSize={4}
+                className={styles.stampImage}
+                title={t("AddStampRequest.qrCode", "QR Code")}
+              />
+              {itemHandles}
+            </div>
+          )}
+
+        {/* Over-limit QR content renders no code, so say why instead of
+            leaving an empty preview; the setup-step error is collapsed away */}
+        {parameters.stampType === "qr" &&
+          parameters.stampText.trim().length > 0 &&
+          !isQrContentWithinLimit(parameters.stampText) && (
+            <div
+              className={styles.qrOverLimitNotice}
+              data-qr-over-limit-notice=""
+            >
+              <Text c="red" size="sm" ta="center">
+                {t(
+                  "AddStampRequest.qrContentTooLong",
+                  "Too long to fit in a QR code. Shorten the content.",
+                )}
+              </Text>
+            </div>
+          )}
 
         {/* Quick position overlay grid */}
         {showQuickGrid && (

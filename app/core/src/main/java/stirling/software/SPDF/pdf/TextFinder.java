@@ -23,6 +23,7 @@ public class TextFinder extends PDFTextStripper {
     private final String searchTerm;
     private final boolean useRegex;
     private final boolean wholeWordSearch;
+    private final boolean caseSensitive;
     @Getter private final List<PDFText> foundTexts = new ArrayList<>();
 
     private final List<TextPosition> pageTextPositions = new ArrayList<>();
@@ -30,9 +31,16 @@ public class TextFinder extends PDFTextStripper {
 
     public TextFinder(String searchTerm, boolean useRegex, boolean wholeWordSearch)
             throws IOException {
+        this(searchTerm, useRegex, wholeWordSearch, false);
+    }
+
+    public TextFinder(
+            String searchTerm, boolean useRegex, boolean wholeWordSearch, boolean caseSensitive)
+            throws IOException {
         this.searchTerm = searchTerm;
         this.useRegex = useRegex;
         this.wholeWordSearch = wholeWordSearch;
+        this.caseSensitive = caseSensitive;
         this.setWordSeparator(" ");
     }
 
@@ -87,7 +95,8 @@ public class TextFinder extends PDFTextStripper {
         }
 
         // Use cached pattern compilation for better performance
-        Pattern pattern = RegexPatternUtils.getInstance().createSearchPattern(regex, true);
+        Pattern pattern =
+                RegexPatternUtils.getInstance().createSearchPattern(regex, !caseSensitive);
         Matcher matcher = pattern.matcher(text);
 
         log.debug(

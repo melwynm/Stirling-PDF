@@ -6,13 +6,22 @@ export const useAddAttachmentsTips = (): TooltipContent => {
 
   return {
     header: {
-      title: t("AddAttachmentsRequest.tooltip.header.title", "About Add Attachments")
+      title: t(
+        "AddAttachmentsRequest.tooltip.header.title",
+        "About Manage Attachments",
+      ),
     },
     tips: [
       {
-        title: t("AddAttachmentsRequest.tooltip.description.title", "What it does"),
-        description: t("AddAttachmentsRequest.info", "Select files to attach to your PDF. These files will be embedded and accessible through the PDF's attachment panel."),
-      }
-    ]
+        title: t(
+          "AddAttachmentsRequest.tooltip.description.title",
+          "What it does",
+        ),
+        description: t(
+          "AddAttachmentsRequest.info",
+          "View, add, extract, rename, or delete embedded PDF attachments. Changes are staged cleanly and saved to your document in one pass.",
+        ),
+      },
+    ],
   };
 };
