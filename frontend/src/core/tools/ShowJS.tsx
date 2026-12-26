@@ -29,6 +29,7 @@ const ShowJS = (props: BaseToolProps) => {
 
 	const base = useBaseTool('showJS', useShowJSParameters, useShowJSOperation, props, { minFiles: 1 });
 	const operation = base.operation as ShowJSOperationHook;
+	const { resetResults } = operation;
 	const hasResults = Boolean(operation.scriptText);
 	const { clearSelections } = useFileSelection();
 
@@ -79,7 +80,7 @@ const ShowJS = (props: BaseToolProps) => {
 	
 	useEffect(() => {
 		if ((base.selectedFiles?.length ?? 0) === 0) {
-			try { base.operation.resetResults(); } catch { /* noop */ }
+			try { resetResults(); } catch { /* noop */ }
 			try { clearCustomWorkbenchViewData(VIEW_ID); } catch { /* noop */ }
 			if (navigationState.workbench === WORKBENCH_ID) {
 				try { navigationActions.setWorkbench('fileEditor'); } catch { /* noop */ }
@@ -88,7 +89,7 @@ const ShowJS = (props: BaseToolProps) => {
 		}
 	}, [
 		base.selectedFiles?.length,
-		base.operation,
+		resetResults,
 		clearCustomWorkbenchViewData,
 		navigationActions,
 		navigationState.workbench,

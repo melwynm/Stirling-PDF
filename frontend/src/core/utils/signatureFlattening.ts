@@ -1,4 +1,4 @@
-import {PDFDocument, rgb} from '@cantoo/pdf-lib';
+import {PDFDocument, concatTransformationMatrix, popGraphicsState, pushGraphicsState, rgb} from '@cantoo/pdf-lib';
 import {PdfAnnotationSubtype} from '@embedpdf/models';
 import {generateThumbnailWithMetadata} from '@app/utils/thumbnailUtils';
 import {createChildStub, createProcessedFile} from '@app/contexts/file/fileActions';
@@ -144,12 +144,14 @@ export async function flattenSignatures(options: SignatureFlatteningOptions): Pr
 
             if (pageIndex < pages.length) {
               const page = pages[pageIndex];
-              const { height: pageHeight } = page.getSize();
+              // The viewer measures from the visible (crop box) corner, which can be inside the full page
+              const visibleArea = page.getCropBox();
 
               for (const annotation of annotations) {
+                let isRotated = false;
                 try {
-
-                  const rect = annotation.rect || annotation.bounds || annotation.rectangle || annotation.position;
+                  // For a rotated annotation, rect is only the area around it, so use the rect before rotation
+                  const rect = annotation.unrotatedRect || annotation.rect || annotation.bounds || annotation.rectangle || annotation.position;
 
                   if (rect) {
                     const originalX = rect.origin?.x || rect.x || rect.left || 0;
@@ -157,9 +159,20 @@ export async function flattenSignatures(options: SignatureFlatteningOptions): Pr
                     const width = rect.size?.width || rect.width || 100;
                     const height = rect.size?.height || rect.height || 50;
 
-                    const pdfX = originalX;
-                    const pdfY = pageHeight - originalY - height;
+                    const pdfX = visibleArea.x + originalX;
+                    const pdfY = visibleArea.y + visibleArea.height - originalY - height;
 
+                    // Set when the signature was turned by hand, or placed upright on a rotated page
+                    const rotation = annotation.rotation || 0;
+                    if (rotation % 360 !== 0) {
+                      page.pushOperators(
+                        pushGraphicsState(),
+                        concatTransformationMatrix(
+                          ...clockwiseRotationMatrix(rotation, pdfX + width / 2, pdfY + height / 2)
+                        )
+                      );
+                      isRotated = true;
+                    }
 
                     let imageDataUrl = annotation.imageData || annotation.appearance || annotation.stampData ||
                                      annotation.imageSrc || annotation.contents || annotation.data;
@@ -176,10 +189,10 @@ export async function flattenSignatures(options: SignatureFlatteningOptions): Pr
                       try {
                         const svgContent = decodeSvgDataUrl(imageDataUrl);
                         if (svgContent && typeof (page as any).drawSvg === 'function') {
-                          // drawSvg from @cantoo/pdf-lib renders SVG natively as
+                          // drawSvg from @cantoo/pdf-lib renders SVG natively, down from its top edge
                           (page as any).drawSvg(svgContent, {
                             x: pdfX,
-                            y: pdfY,
+                            y: pdfY + height,
                             width: width,
                             height: height,
                           });
@@ -271,6 +284,8 @@ export async function flattenSignatures(options: SignatureFlatteningOptions): Pr
                   }
                 } catch (annotationError) {
                   console.warn('Failed to render annotation:', annotationError);
+                } finally {
+                  if (isRotated) page.pushOperators(popGraphicsState());
                 }
               }
             }
@@ -322,6 +337,25 @@ export async function flattenSignatures(options: SignatureFlatteningOptions): Pr
     console.error('Error flattening signatures:', error);
     return null;
   }
+}
+
+/** PDF matrix that turns clockwise by the given degrees around a point. */
+function clockwiseRotationMatrix(
+  degrees: number,
+  centerX: number,
+  centerY: number
+): [number, number, number, number, number, number] {
+  const radians = (-degrees * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  return [
+    cos,
+    sin,
+    -sin,
+    cos,
+    centerX - centerX * cos + centerY * sin,
+    centerY - centerX * sin - centerY * cos,
+  ];
 }
 
 /**

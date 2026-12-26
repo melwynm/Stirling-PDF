@@ -184,7 +184,7 @@ function FileContextInner({
 
   // File operations using unified addFiles helper with persistence
   const addRawFiles = useCallback(async (files: File[], options?: { insertAfterPageId?: string; selectFiles?: boolean; skipAutoUnzip?: boolean }): Promise<StirlingFile[]> => {
-    const stirlingFiles = await addFiles(
+    return addFiles(
       {
         files,
         ...options,
@@ -200,13 +200,6 @@ function FileContextInner({
       lifecycleManager,
       enablePersistence
     );
-
-    // Auto-select the newly added files if requested
-    if (options?.selectFiles && stirlingFiles.length > 0) {
-      selectFiles(stirlingFiles);
-    }
-
-    return stirlingFiles;
   }, [enablePersistence, requestConfirmation]);
 
   const addStirlingFileStubsAction = useCallback(async (stirlingFileStubs: StirlingFileStub[], options?: { insertAfterPageId?: string; selectFiles?: boolean }): Promise<StirlingFile[]> => {
