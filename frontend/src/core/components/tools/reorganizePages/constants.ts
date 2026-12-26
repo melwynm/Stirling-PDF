@@ -34,7 +34,7 @@ export const getReorganizePagesModeData = (t: TFunction) => [
   { 
     value: 'ODD_EVEN_MERGE', 
     label: t('pdfOrganiser.mode.10', 'Odd-Even Merge'),
-    description: t('pdfOrganiser.mode.desc.ODD_EVEN_MERGE', 'Merge two PDFs by alternating pages: odd from the first, even from the second.')
+    description: t('pdfOrganiser.mode.desc.ODD_EVEN_MERGE', 'Interleave the pages of the first and second half of the document')
   },
   { 
     value: 'DUPLICATE', 

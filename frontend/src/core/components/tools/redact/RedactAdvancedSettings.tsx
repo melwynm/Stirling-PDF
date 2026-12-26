@@ -56,6 +56,16 @@ const RedactAdvancedSettings = ({ parameters, onParameterChange, disabled = fals
         size="sm"
       />
 
+      <Checkbox
+        label={t("redact.auto.caseSensitiveLabel", "Case Sensitive Matching")}
+        checked={parameters.caseSensitive}
+        onChange={(e) =>
+          onParameterChange("caseSensitive", e.currentTarget.checked)
+        }
+        disabled={disabled}
+        size="sm"
+      />
+
       {/* Convert PDF to PDF-Image */}
       <Checkbox
         label={t('redact.auto.convertPDFToImageLabel', 'Convert PDF to PDF-Image (Used to remove text behind the box)')}

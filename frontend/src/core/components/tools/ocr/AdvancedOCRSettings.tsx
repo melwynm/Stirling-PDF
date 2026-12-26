@@ -33,6 +33,7 @@ const AdvancedOCRSettings: React.FC<AdvancedOCRSettingsProps> = ({
     { value: 'compatibilityMode', label: t('ocr.settings.compatibilityMode.label', 'Compatibility Mode'), isSpecial: true },
     { value: 'sidecar', label: t('ocr.settings.advancedOptions.sidecar', 'Create a text file'), isSpecial: false },
     { value: 'deskew', label: t('ocr.settings.advancedOptions.deskew', 'Deskew pages'), isSpecial: false },
+    { value: 'rotatePages', label: t('ocr.settings.advancedOptions.rotatePages', 'Turn pages upright'), isSpecial: false },
     { value: 'clean', label: t('ocr.settings.advancedOptions.clean', 'Clean input file'), isSpecial: false },
     { value: 'cleanFinal', label: t('ocr.settings.advancedOptions.cleanFinal', 'Clean final output'), isSpecial: false },
   ];

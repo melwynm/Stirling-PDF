@@ -16,6 +16,13 @@ interface StampPositionFormattingSettingsProps {
 const StampPositionFormattingSettings = ({ parameters, onParameterChange, disabled = false, showPositionGrid = false }: StampPositionFormattingSettingsProps) => {
   const { t } = useTranslation();
 
+  const sizeLabel =
+    parameters.stampType === "qr"
+      ? t("AddStampRequest.qrCodeSize", "QR Code Size")
+      : parameters.stampType !== "text"
+        ? t("AddStampRequest.imageSize", "Image Size")
+        : t("AddStampRequest.fontSize", "Font Size");
+
   return (
     <Stack gap="md" justify="space-between">
       {/* Position Grid - shown in automation settings */}
@@ -76,7 +83,7 @@ const StampPositionFormattingSettings = ({ parameters, onParameterChange, disabl
             <LocalIcon icon="opacity" width="1.1rem" height="1.1rem" />
           </Button>
         </Tooltip>
-        <Tooltip content={parameters.stampType === 'image' ? t('AddStampRequest.imageSize', 'Image Size') : t('AddStampRequest.fontSize', 'Font Size')} position="top">
+        <Tooltip content={sizeLabel} position="top">
           <Button
             variant={parameters._activePill === 'fontSize' ? 'filled' : 'outline'}
             className="flex-1"
@@ -90,12 +97,7 @@ const StampPositionFormattingSettings = ({ parameters, onParameterChange, disabl
       {/* Single slider bound to selected pill */}
       {parameters._activePill === 'fontSize' && (
         <Stack gap="xs">
-          <Text className={styles.labelText}>
-            {parameters.stampType === 'image'
-              ? t('AddStampRequest.imageSize', 'Image Size')
-              : t('AddStampRequest.fontSize', 'Font Size')
-            }
-          </Text>
+          <Text className={styles.labelText}>{sizeLabel}</Text>
           <Group className={styles.sliderGroup} align="center">
             <NumberInput
               value={parameters.fontSize}
@@ -171,7 +173,7 @@ const StampPositionFormattingSettings = ({ parameters, onParameterChange, disabl
         </Stack>
       )}
 
-      {parameters.stampType !== 'image' && (
+      {parameters.stampType === 'text' && (
         <ColorInput
           label={t('AddStampRequest.customColor', 'Custom Text Color')}
           value={parameters.customColor}

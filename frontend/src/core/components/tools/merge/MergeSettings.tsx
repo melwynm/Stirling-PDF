@@ -26,9 +26,16 @@ const MergeSettings: React.FC<MergeSettingsProps> = ({
       />
 
       <Checkbox
-        label={t('merge.generateTableOfContents.label', 'Generate table of contents in the merged file?')}
+        label={t('merge.generateTableOfContents.label', 'Add a bookmark for each file')}
         checked={parameters.generateTableOfContents}
         onChange={(event) => onParameterChange('generateTableOfContents', event.currentTarget.checked)}
+        disabled={disabled}
+      />
+
+      <Checkbox
+        label={t('merge.generateTableOfContentsPage.label', 'Add a contents page listing each file')}
+        checked={parameters.generateTableOfContentsPage}
+        onChange={(event) => onParameterChange('generateTableOfContentsPage', event.currentTarget.checked)}
         disabled={disabled}
       />
     </Stack>

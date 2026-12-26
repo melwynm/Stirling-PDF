@@ -71,10 +71,26 @@ export const useRedactAdvancedTips = (): TooltipContent => {
         description: t("redact.tooltip.advanced.wholeWord.text", "Only match complete words, not partial matches. 'John' won't match 'Johnson' when enabled.")
       },
       {
-        title: t("redact.tooltip.advanced.convert.title", "Convert to PDF-Image"),
-        description: t("redact.tooltip.advanced.convert.text", "Converts the PDF to an image-based PDF after redaction. This ensures text behind redaction boxes is completely removed and unrecoverable.")
-      }
-    ]
+        title: t(
+          "redact.tooltip.advanced.caseSensitive.title",
+          "Case Sensitive Matching",
+        ),
+        description: t(
+          "redact.tooltip.advanced.caseSensitive.text",
+          "Only match text in the same case. 'Secret' won't match 'SECRET' when enabled, and [A-Z] in a regex only matches capitals.",
+        ),
+      },
+      {
+        title: t(
+          "redact.tooltip.advanced.convert.title",
+          "Convert to PDF-Image",
+        ),
+        description: t(
+          "redact.tooltip.advanced.convert.text",
+          "Converts the PDF to an image-based PDF after redaction. This ensures text behind redaction boxes is completely removed and unrecoverable.",
+        ),
+      },
+    ],
   };
 };
 

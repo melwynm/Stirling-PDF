@@ -32,20 +32,22 @@ describe('buildRedactFormData', () => {
       wordsToRedact: ['Confidential', 'Secret'],
       useRegex: true,
       wholeWordSearch: true,
-      redactColor: '#FF0000',
+      caseSensitive: true,
+      redactColor: "#FF0000",
       customPadding: 0.5,
       convertPDFToImage: false,
     };
 
     const formData = buildRedactFormData(parameters, mockFile);
 
-    expect(formData.get('fileInput')).toBe(mockFile);
-    expect(formData.get('listOfText')).toBe('Confidential\nSecret');
-    expect(formData.get('useRegex')).toBe('true');
-    expect(formData.get('wholeWordSearch')).toBe('true');
-    expect(formData.get('redactColor')).toBe('FF0000'); // Hash should be removed
-    expect(formData.get('customPadding')).toBe('0.5');
-    expect(formData.get('convertPDFToImage')).toBe('false');
+    expect(formData.get("fileInput")).toBe(mockFile);
+    expect(formData.get("listOfText")).toBe("Confidential\nSecret");
+    expect(formData.get("useRegex")).toBe("true");
+    expect(formData.get("wholeWordSearch")).toBe("true");
+    expect(formData.get("caseSensitive")).toBe("true");
+    expect(formData.get("redactColor")).toBe("FF0000"); // Hash should be removed
+    expect(formData.get("customPadding")).toBe("0.5");
+    expect(formData.get("convertPDFToImage")).toBe("false");
   });
 
   test('should handle empty words array', () => {
@@ -98,9 +100,10 @@ describe('buildRedactFormData', () => {
 
     const formData = buildRedactFormData(parameters, mockFile);
 
-    expect(formData.get('useRegex')).toBe('false');
-    expect(formData.get('wholeWordSearch')).toBe('true');
-    expect(formData.get('convertPDFToImage')).toBe('false');
+    expect(formData.get("useRegex")).toBe("false");
+    expect(formData.get("wholeWordSearch")).toBe("true");
+    expect(formData.get("caseSensitive")).toBe("false");
+    expect(formData.get("convertPDFToImage")).toBe("false");
   });
 
   test('should return empty form data for manual mode (handled client-side)', () => {

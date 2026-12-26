@@ -14,8 +14,12 @@ export const useMergeTips = (): TooltipContent => {
         description: t('merge.removeDigitalSignature.tooltip.description', 'Digital signatures will be invalidated when merging files. Check this to remove them from the final merged PDF.')
       },
       {
-        title: t('merge.generateTableOfContents.tooltip.title', 'Generate Table of Contents'),
-        description: t('merge.generateTableOfContents.tooltip.description', 'Automatically creates a clickable table of contents in the merged PDF based on the original file names and page numbers.')
+        title: t('merge.generateTableOfContents.tooltip.title', 'Bookmarks'),
+        description: t('merge.generateTableOfContents.tooltip.description', "Adds a bookmark for every merged file to the PDF's bookmark panel, so you can jump to the start of each file.")
+      },
+      {
+        title: t('merge.generateTableOfContentsPage.tooltip.title', 'Contents Page'),
+        description: t('merge.generateTableOfContentsPage.tooltip.description', 'Inserts a page at the start of the merged PDF that lists every file and the page it starts on.')
       }
     ]
   };

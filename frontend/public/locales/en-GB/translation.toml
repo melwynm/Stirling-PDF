@@ -205,16 +205,16 @@ tags = "paginate,label,organize,index"
 failed = "An error occurred while adding attachments to the PDF."
 
 [AddAttachmentsRequest]
-addMoreFiles = "Add more files..."
-attachments = "Select Attachments"
-info = "Select files to attach to your PDF. These files will be embedded and accessible through the PDF's attachment panel."
+attachments = "Attachments"
+info = "View, add, extract, rename, or delete embedded PDF attachments. Your changes are saved to the document together when you press Save."
 placeholder = "Choose files..."
-selectedFiles = "Selected Files"
 selectFiles = "Select Files to Attach"
+selectedFiles = "Selected Files"
 submit = "Add Attachments"
+addMoreFiles = "Add more files..."
 
 [AddAttachmentsRequest.error]
-failed = "Add attachments operation failed"
+failed = "The attachments could not be changed."
 
 [AddAttachmentsRequest.results]
 title = "Attachment Results"
@@ -223,7 +223,7 @@ title = "Attachment Results"
 title = "What it does"
 
 [AddAttachmentsRequest.tooltip.header]
-title = "About Add Attachments"
+title = "About Manage Attachments"
 
 [addImage]
 applySignatures = "Apply Images"
@@ -412,6 +412,11 @@ useTemplate = "Use Template"
 uuidDesc = "Short unique identifier (8 chars)"
 variablesHelp = "Click on any variable to insert it into your stamp text. Use @@ for literal @."
 yearMonthDayDesc = "Individual date parts"
+qrCode = "QR Code"
+qrCodeSize = "QR Code Size"
+qrContent = "QR Code Content"
+qrContentDescription = "Text or link to encode. Dynamic variables such as @filename and @page_number are supported."
+qrContentTooLong = "Too long to fit in a QR code. Shorten the content."
 
 [AddStampRequest.error]
 failed = "An error occurred while adding stamp to the PDF."
@@ -506,11 +511,17 @@ title = "Adjust Page Scale"
 [adjustPageScale.error]
 failed = "An error occurred while adjusting the page scale."
 
+[adjustPageScale.orientation]
+label = "Page orientation"
+landscape = "Landscape"
+portrait = "Portrait"
+
 [adjustPageScale.pageSize]
 keep = "Keep Original Size"
 label = "Target Page Size"
 legal = "Legal"
 letter = "Letter"
+custom = "Custom"
 
 [adjustPageScale.scaleFactor]
 label = "Scale Factor"
@@ -523,7 +534,7 @@ title = "Description"
 title = "Page Scale Settings Overview"
 
 [adjustPageScale.tooltip.pageSize]
-text = "Sets the dimensions of the output PDF pages. 'Keep Original Size' maintains current dimensions, whilst other options resize to standard paper sizes."
+text = "Sets the dimensions of the output PDF pages. 'Keep Original Size' maintains current dimensions, 'Custom' uses the width and height you enter, and the other options resize to standard paper sizes."
 title = "Target Page Size"
 
 [adjustPageScale.tooltip.scaleFactor]
@@ -532,6 +543,11 @@ bullet2 = "0.5 = Half size (50% smaller)"
 bullet3 = "2.0 = Double size (200% larger, may crop)"
 text = "Controls how large or small the content appears on the page. Content is scaled and centred - if scaled content is larger than the page size, it may be cropped."
 title = "Scale Factor"
+
+[adjustPageScale.customSize]
+height = "Height"
+unit = "Unit"
+width = "Width"
 
 [admin]
 close = "Close"
@@ -1571,17 +1587,34 @@ description = "The Free Adobe Acrobat alternative (10M+ Downloads)"
 
 [attachments]
 add = "Add Attachment"
+addAttachments = "Add attachments..."
 convertToPdfA3b = "Convert to PDF/A-3b"
-convertToPdfA3bDescription = "Creates an archival PDF with embedded attachments"
 convertToPdfA3bTooltip = "PDF/A-3b is an archival format ensuring long-term preservation. It allows embedding arbitrary file formats as attachments. Conversion requires Ghostscript and may take longer for large files."
 convertToPdfA3bTooltipHeader = "About PDF/A-3b Conversion"
 convertToPdfA3bTooltipTitle = "What it does"
+discardChanges = "Discard changes"
+downloadSingle = "Download attachment"
+duplicateName = "An attachment named '{{name}}' already exists."
 embed = "Embed Attachment"
+extractAll = "Extract all"
+filterPlaceholder = "Filter attachments..."
 header = "Add Attachments"
-remove = "Remove Attachment"
+noAttachments = "This PDF has no attachments yet."
+remove = "Remove attachment"
+rename = "Rename attachment"
+restore = "Undo delete"
+saveChanges = "Save changes ({{count}})"
 submit = "Add Attachments"
-tags = "attachments,add,remove,embed,file"
-title = "Add Attachments"
+tags = "attachments,add,remove,embed,file,extract,manage"
+title = "Manage Attachments"
+loadFailed = "The attachments could not be read."
+downloadFailed = "The attachment could not be downloaded."
+convertToPdfA3bDescription = "Creates an archival PDF with embedded attachments"
+
+[attachments.badges]
+deleted = "DELETED"
+renamed = "RENAMED"
+staged = "NEW"
 
 [audit]
 configureAudit = "Configure Audit Logging"
@@ -2719,6 +2752,12 @@ bullet2 = "Higher values reduce file size"
 text = "Drag the slider to adjust the compression strength. Lower values (1-3) preserve quality but result in larger files. Higher values (7-9) shrink the file more but reduce image clarity."
 title = "Quality Adjustment"
 
+[compress.noReduction]
+multiple = "Compression ran successfully, but {{count}} of {{total}} files can't be compressed any further."
+multipleAtLevel = "Compression at this level made no improvement to {{count}} of {{total}} files. Try a higher compression level."
+single = "Compression ran successfully, but this file can't be compressed any further."
+singleAtLevel = "Compression at this level made no improvement to this file. Try a higher compression level."
+
 [compressPdfs]
 tags = "squish,small,tiny"
 
@@ -3023,6 +3062,12 @@ label = "Y Position"
 [crop.error]
 failed = "Failed to crop PDF"
 invalidArea = "Crop area extends beyond PDF boundaries"
+
+[crop.pageNumbers]
+description = "Crop the selected area on specific pages, or 'all' for every page."
+error = "Invalid page selection. Use e.g. 1, 3, 5-8 or all."
+label = "Pages to Crop"
+placeholder = "e.g. 1, 3, 5-8 or all"
 
 [crop.preview]
 title = "Crop Area Selection"
@@ -3626,9 +3671,9 @@ showFavorites = "Show Favourites"
 sortBy = "Sort by:"
 
 [home.addAttachments]
-desc = "Add or remove embedded files (attachments) to/from a PDF"
-tags = "embed,attach,include,attachments,attach files,embed files,include files,add files,file attachment,associated files,supplementary files"
-title = "Add Attachments"
+desc = "View, add, extract, rename, or delete embedded PDF attachments"
+tags = "embed,attach,include,attachments,attach files,embed files,include files,add files,file attachment,associated files,supplementary files,extract,manage"
+title = "Manage Attachments"
 
 [home.addImage]
 desc = "Adds a image onto a set location on the PDF"
@@ -4205,11 +4250,11 @@ title = "Merge"
 failed = "An error occurred while merging the PDFs."
 
 [merge.generateTableOfContents]
-label = "Generate table of contents in the merged file?"
+label = "Add a bookmark for each file"
 
 [merge.generateTableOfContents.tooltip]
-description = "Automatically creates a clickable table of contents in the merged PDF based on the original file names and page numbers."
-title = "Generate Table of Contents"
+description = "Adds a bookmark for every merged file to the PDF's bookmark panel, so you can jump to the start of each file."
+title = "Bookmarks"
 
 [merge.removeDigitalSignature]
 label = "Remove digital signature in the merged file?"
@@ -4229,6 +4274,13 @@ sort = "Sort"
 
 [merge.tooltip.header]
 title = "Merge Settings Overview"
+
+[merge.generateTableOfContentsPage]
+label = "Add a contents page listing each file"
+
+[merge.generateTableOfContentsPage.tooltip]
+title = "Contents Page"
+description = "Inserts a page at the start of the merged PDF that lists every file and the page it starts on."
 
 [mobileScanner]
 addToBatch = "Add to Batch"
@@ -4385,6 +4437,7 @@ cleanFinal = "Clean final output"
 deskew = "Deskew pages"
 label = "Processing Options"
 sidecar = "Create a text file"
+rotatePages = "Turn pages upright"
 
 [ocr.settings.compatibilityMode]
 label = "Compatibility Mode"
@@ -4689,21 +4742,132 @@ title = "Extract Pages"
 
 [pageLayout]
 addBorder = "Add Borders"
+borderWidth = "Border Thickness"
+bottom = "Bottom Margin"
+cols = "Columns"
 header = "Multi Page Layout"
+innerMargin = "Inner Margin"
+left = "Left Margin"
 pagesPerSheet = "Pages per sheet:"
+right = "Right Margin"
+rows = "Rows"
 submit = "Submit"
 tags = "merge,composite,single-view,organize"
 title = "Multi Page Layout"
+top = "Top Margin"
+
+[pageLayout.mode]
+default = "Default"
+custom = "Custom"
+label = "Mode:"
+
+[pageLayout.arrangement]
+byColumns = "By Columns"
+byRows = "By Rows"
+label = "Page arrangement:"
 
 [pageLayout.desc]
 16 = "Place 16 pages on a single sheet (4 × 4 grid)."
 2 = "Place 2 pages side-by-side on a single sheet."
-3 = "Place 3 pages on a single sheet in a single row."
 4 = "Place 4 pages on a single sheet (2 × 2 grid)."
 9 = "Place 9 pages on a single sheet (3 × 3 grid)."
 
 [pageLayout.error]
 failed = "An error occurred while creating the multi-page layout."
+outerVerticalMarginsTooLarge = "Top/Bottom margins are too large for this page size."
+outerHorizontalMarginsTooLarge = "Left/Right margins are too large for this page size."
+innerMarginTooLarge = "Inner margin is too large for the selected layout."
+
+[pageLayout.orientation]
+landscape = "Landscape"
+portrait = "Portrait"
+label = "Orientation:"
+
+[pageLayout.readingDirection]
+ltr = "Left to Right"
+rtl = "Right to Left"
+label = "Reading Direction:"
+
+[pageLayout.tooltip.header]
+title = "Page Layout Guide"
+
+[pageLayout.tooltip.overview]
+title = "What is Page Layout?"
+text = "Fit multiple pages onto a single sheet for handouts or to save paper."
+
+[pageLayout.tooltip.mode]
+title = "Mode"
+text = "Choose how the grid is configured:"
+bullet1 = "Default: Pick a preset and the grid is calculated automatically."
+bullet2 = "Custom: Set rows and columns manually."
+
+[pageLayout.tooltip.pagesPerSheet]
+title = "Pages per Sheet (Default Mode)"
+text = "Choose how many pages per sheet (e.g. 4 → 2×2, 9 → 3×3)."
+
+[pageLayout.tooltip.rowsCols]
+title = "Rows & Columns (Custom Mode)"
+text = "Set exact grid dimensions. Total pages per sheet = rows × columns."
+
+[pageLayout.tooltip.orientation]
+title = "Orientation"
+text = "Sets the output sheet orientation:"
+bullet1 = "Portrait: Taller than wide."
+bullet2 = "Landscape: Wider than tall."
+
+[pageLayout.tooltip.arrangement]
+title = "Page Arrangement"
+text = "Controls the order pages fill the grid:"
+bullet1 = "By Rows: Fill row by row (left-to-right or right-to-left)."
+bullet2 = "By Columns: Fill top-to-bottom, column by column."
+
+[pageLayout.tooltip.readingDirection]
+title = "Reading Direction"
+text = "Controls the horizontal order of pages:"
+bullet1 = "LTR: Left to right."
+bullet2 = "RTL: Right to left."
+
+[pageLayout.tooltip.addBorder]
+title = "Add Borders"
+text = "Draws border lines around each page cell for cutting guides or visual separation."
+
+[pageLayout.marginsBorders.tooltip.header]
+title = "Margins and Borders"
+
+[pageLayout.marginsBorders.tooltip.margins]
+title = "Margins"
+text = "Use top, bottom, left, and right margins to control spacing around the full sheet output."
+
+[pageLayout.marginsBorders.tooltip.innerMargin]
+title = "Inner Margin"
+text = "Inner margin adds spacing between cells in the page grid to improve separation and readability."
+
+[pageLayout.marginsBorders.tooltip.borders]
+title = "Add Borders"
+text = "Enable borders to draw lines around each placed page. This can help visual separation or trimming."
+
+[pageLayout.marginsBorders.tooltip.borderWidth]
+title = "Border Thickness"
+text = "Border thickness is only applied when borders are enabled. Higher values produce thicker lines."
+
+[pageLayout.advanced.tooltip.header]
+title = "Advanced Layout Options"
+
+[pageLayout.advanced.tooltip.orientation]
+title = "Orientation"
+text = "Choose the final sheet direction. Portrait works better for tall content, while landscape fits wider layouts."
+
+[pageLayout.advanced.tooltip.arrangement]
+title = "Page Arrangement"
+text = "Controls whether pages fill the grid row-by-row or column-by-column."
+bullet1 = "By Rows: Fill each row first."
+bullet2 = "By Columns: Fill each column first."
+
+[pageLayout.advanced.tooltip.readingDirection]
+title = "Reading Direction"
+text = "Sets horizontal ordering in the grid, useful for left-to-right and right-to-left document conventions."
+bullet1 = "LTR: Left to right order."
+bullet2 = "RTL: Right to left order."
 
 [pageRemover]
 header = "PDF Page remover"
@@ -4891,8 +5055,8 @@ BOOKLET_SORT = "Arrange pages for booklet printing (last, first, second, second 
 CUSTOM = "Use a custom sequence of page numbers or expressions to define a new order."
 DUPLEX_SORT = "Interleave fronts then backs as if a duplex scanner scanned all fronts, then all backs (1, n, 2, n-1, …)."
 DUPLICATE = "Duplicate each page according to the custom order count (e.g., 4 duplicates each page 4×)."
-ODD_EVEN_MERGE = "Merge two PDFs by alternating pages: odd from the first, even from the second."
-ODD_EVEN_SPLIT = "Split the document into two outputs: all odd pages and all even pages."
+ODD_EVEN_MERGE = "Interleave the pages of the first and second half of the document"
+ODD_EVEN_SPLIT = "Reorder the pages of the document with all odd pages first, then all even pages."
 REMOVE_FIRST = "Remove the first page from the document."
 REMOVE_FIRST_AND_LAST = "Remove both the first and last pages from the document."
 REMOVE_LAST = "Remove the last page from the document."
@@ -5459,6 +5623,7 @@ customPaddingLabel = "Custom Extra Padding"
 header = "Auto Redact"
 useRegexLabel = "Use Regex"
 wholeWordSearchLabel = "Whole Word Search"
+caseSensitiveLabel = "Case Sensitive Matching"
 
 [redact.auto.settings]
 advancedTitle = "Advanced"
@@ -5545,6 +5710,10 @@ title = "Use Regex"
 [redact.tooltip.advanced.wholeWord]
 text = "Only match complete words, not partial matches. 'John' won't match 'Johnson' when enabled."
 title = "Whole Word Search"
+
+[redact.tooltip.advanced.caseSensitive]
+text = "Only match text in the same case. 'Secret' won't match 'SECRET' when enabled, and [A-Z] in a regex only matches capitals."
+title = "Case Sensitive Matching"
 
 [redact.tooltip.manual.apply]
 bullet1 = "Mark as many areas as needed before applying"

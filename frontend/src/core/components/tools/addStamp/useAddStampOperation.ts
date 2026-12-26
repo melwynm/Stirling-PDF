@@ -20,7 +20,7 @@ export const buildAddStampFormData = (parameters: AddStampParameters, file: File
 
   // Stamp type and payload
   formData.append('stampType', parameters.stampType || 'text');
-  if (parameters.stampType === 'text') {
+  if (parameters.stampType === 'text' || parameters.stampType === 'qr') {
     formData.append('stampText', parameters.stampText);
   } else if (parameters.stampType === 'image' && parameters.stampImage) {
     formData.append('stampImage', parameters.stampImage);

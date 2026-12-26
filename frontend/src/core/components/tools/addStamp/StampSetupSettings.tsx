@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Stack, Textarea, TextInput, Select, Button, Text, Divider, Accordion, Code, Group, Badge, Box, Paper } from "@mantine/core";
-import { AddStampParameters } from "@app/components/tools/addStamp/useAddStampParameters";
+import { AddStampParameters, DEFAULT_QR_SIZE, isQrContentWithinLimit } from "@app/components/tools/addStamp/useAddStampParameters";
 import ButtonSelector from "@app/components/shared/ButtonSelector";
 import styles from "@app/components/tools/addStamp/StampPreview.module.css";
 import { getDefaultFontSizeForAlphabet } from "@app/components/tools/addStamp/StampPreviewUtils";
@@ -179,10 +179,16 @@ const StampSetupSettings = ({ parameters, onParameterChange, disabled = false, f
         <Text size="sm" fw={500} mb="xs">{t('AddStampRequest.stampType', 'Stamp Type')}</Text>
         <ButtonSelector
           value={parameters.stampType}
-          onChange={(v: 'text' | 'image') => onParameterChange('stampType', v)}
+          onChange={(v: "text" | "image" | "qr") => {
+            onParameterChange("stampType", v);
+            if (v === "qr" && parameters.fontSize < DEFAULT_QR_SIZE) {
+              onParameterChange("fontSize", DEFAULT_QR_SIZE);
+            }
+          }}
           options={[
-            { value: 'text', label: t('watermark.type.1', 'Text') },
-            { value: 'image', label: t('watermark.type.2', 'Image') },
+            { value: "text", label: t("watermark.type.1", "Text") },
+            { value: "image", label: t("watermark.type.2", "Image") },
+            { value: "qr", label: t("AddStampRequest.qrCode", "QR Code") },
           ]}
           disabled={disabled}
           buttonClassName={styles.modeToggleButton}
@@ -381,7 +387,32 @@ const StampSetupSettings = ({ parameters, onParameterChange, disabled = false, f
         </>
       )}
 
-      {parameters.stampType === 'image' && (
+      {parameters.stampType === "qr" && (
+        <Textarea
+          label={t("AddStampRequest.qrContent", "QR Code Content")}
+          description={t(
+            "AddStampRequest.qrContentDescription",
+            "Text or link to encode. Dynamic variables such as @filename and @page_number are supported.",
+          )}
+          value={parameters.stampText}
+          onChange={(e) =>
+            onParameterChange("stampText", e.currentTarget.value)
+          }
+          error={
+            isQrContentWithinLimit(parameters.stampText)
+              ? undefined
+              : t(
+                  "AddStampRequest.qrContentTooLong",
+                  "Too long to fit in a QR code. Shorten the content.",
+                )
+          }
+          autosize
+          minRows={2}
+          disabled={disabled}
+        />
+      )}
+
+      {parameters.stampType === "image" && (
         <Stack gap="xs">
           <input
             type="file"

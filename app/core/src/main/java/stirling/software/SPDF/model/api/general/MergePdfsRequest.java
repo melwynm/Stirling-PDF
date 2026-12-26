@@ -35,10 +35,17 @@ public class MergePdfsRequest extends MultiplePDFFiles {
 
     @Schema(
             description =
-                    "Flag indicating whether to generate a table of contents for the merged PDF. If true, a table of contents will be created using the input filenames as chapter names.",
+                    "Flag indicating whether to add a bookmark for each merged file, named after the input file.",
             requiredMode = Schema.RequiredMode.NOT_REQUIRED,
             defaultValue = "false")
     private boolean generateToc = false;
+
+    @Schema(
+            description =
+                    "Flag indicating whether to insert contents pages at the start of the merged PDF, listing each input file and the page it starts on.",
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+            defaultValue = "false")
+    private boolean generateTocPage = false;
 
     @Schema(
             description =

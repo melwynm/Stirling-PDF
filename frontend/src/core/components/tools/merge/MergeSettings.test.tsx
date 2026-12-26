@@ -19,6 +19,7 @@ describe('MergeSettings', () => {
   const defaultParameters: MergeParameters = {
     removeDigitalSignature: false,
     generateTableOfContents: false,
+    generateTableOfContentsPage: false,
   };
 
   const mockOnParameterChange = vi.fn();
@@ -94,7 +95,7 @@ describe('MergeSettings', () => {
 
     // Verify that translation keys are being called
     expect(mockT).toHaveBeenCalledWith('merge.removeDigitalSignature.label', 'Remove digital signature in the merged file?');
-    expect(mockT).toHaveBeenCalledWith('merge.generateTableOfContents.label', 'Generate table of contents in the merged file?');
+    expect(mockT).toHaveBeenCalledWith('merge.generateTableOfContents.label', 'Add a bookmark for each file');
   });
   
 });

@@ -18,6 +18,7 @@ export const buildCropFormData = (parameters: CropParameters, file: File): FormD
   }
 
   formData.append("autoCrop", parameters.autoCrop.toString());
+  formData.append("pageNumbers", parameters.pageNumbers);
 
   return formData;
 };
