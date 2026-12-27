@@ -82,7 +82,7 @@ public class CustomLogoutSuccessHandler extends SimpleUrlLogoutSuccessHandler {
                     }
                 }
                 // Redirect to login page after logout
-                String path = checkForErrors(request);
+                String path = "/login?" + checkForErrors(request);
                 getRedirectStrategy().sendRedirect(request, response, path);
             }
         }

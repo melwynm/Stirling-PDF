@@ -1,4 +1,3 @@
-import React from 'react'
 import '@app/routes/authShared/auth.css'
 import '@app/routes/authShared/saas-auth.css'
 

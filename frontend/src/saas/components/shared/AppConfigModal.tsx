@@ -35,8 +35,8 @@ const AppConfigModal: React.FC<AppConfigModalProps> = ({ opened, onClose }) => {
         setActive(detail.key);
       }
     };
-    window.addEventListener('appConfig:navigate', handler as EventListener);
-    return () => window.removeEventListener('appConfig:navigate', handler as EventListener);
+    window.addEventListener('appConfig:navigate', handler);
+    return () => window.removeEventListener('appConfig:navigate', handler);
   }, []);
 
   // Listen for notice updates (e.g., "Not enough credits..." next to Plan title)
@@ -47,8 +47,8 @@ const AppConfigModal: React.FC<AppConfigModalProps> = ({ opened, onClose }) => {
         setNotice(detail.notice);
       }
     };
-    window.addEventListener('appConfig:notice', handler as EventListener);
-    return () => window.removeEventListener('appConfig:notice', handler as EventListener);
+    window.addEventListener('appConfig:notice', handler);
+    return () => window.removeEventListener('appConfig:notice', handler);
   }, []);
 
   // When the modal opens to Plan, proactively refresh credits and log values

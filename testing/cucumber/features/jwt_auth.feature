@@ -308,25 +308,34 @@ Feature: JWT Authentication End-to-End
 
     @register @positive
     Scenario: Register a new unique user account succeeds or reports license limit
-        When I send a JSON POST request to "/api/v1/user/register" with API key "123456789" and body '{"username": "test_register_user_bdd", "password": "SecurePass123!"}'
+        Given I am logged in as admin
+        When I send a JSON POST request to "/api/v1/user/register" with JWT authentication and body '{"username": "test_register_user_bdd", "password": "SecurePass123!"}'
         Then the response status code should be one of "200, 201, 400"
 
     @register @negative
     Scenario: Register with duplicate username returns error
-        When I send a JSON POST request to "/api/v1/user/register" with API key "123456789" and body '{"username": "admin", "password": "SecurePass123!"}'
+        Given I am logged in as admin
+        When I send a JSON POST request to "/api/v1/user/register" with JWT authentication and body '{"username": "admin", "password": "SecurePass123!"}'
         Then the response status code should be 400
         And the response JSON error should contain "already exists"
 
     @register @negative
     Scenario: Register with empty password returns error
-        When I send a JSON POST request to "/api/v1/user/register" with API key "123456789" and body '{"username": "new_user_empty_pass", "password": ""}'
+        Given I am logged in as admin
+        When I send a JSON POST request to "/api/v1/user/register" with JWT authentication and body '{"username": "new_user_empty_pass", "password": ""}'
         Then the response status code should be 400
+
+    @register @negative
+    Scenario: The shared API key cannot create accounts
+        When I send a JSON POST request to "/api/v1/user/register" with API key "123456789" and body '{"username": "bdd_shared_key_user", "password": "SecurePass123!"}'
+        Then the response status code should be 403
 
     @register @negative
     Scenario: Newly registered user cannot login before an admin enables the account
         # Registration creates accounts with enabled=false; immediate login must be rejected.
         # Username is intentionally unique to avoid conflicts with other test runs.
-        When I send a JSON POST request to "/api/v1/user/register" with API key "123456789" and body '{"username": "bdd_disabled_user_99x", "password": "SecurePass123!"}'
+        Given I am logged in as admin
+        When I send a JSON POST request to "/api/v1/user/register" with JWT authentication and body '{"username": "bdd_disabled_user_99x", "password": "SecurePass123!"}'
         Then the response status code should be one of "201, 400"
         When I login with username "bdd_disabled_user_99x" and password "SecurePass123!"
         Then the response status code should be 401

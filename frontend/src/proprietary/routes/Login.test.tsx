@@ -390,6 +390,21 @@ describe('Login', () => {
     });
   });
 
+  it.each([
+    ['oAuth2RequiresLicense', 'login.oAuth2RequiresLicense'],
+    ['access_denied', 'access_denied'],
+  ])('should explain a login refused with %s', async (code, message) => {
+    render(
+      <TestWrapper>
+        <MemoryRouter initialEntries={[`/login?errorOAuth=${code}`]}>
+          <Login />
+        </MemoryRouter>
+      </TestWrapper>
+    );
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+  });
+
   it('should show error on failed login', async () => {
     const user = userEvent.setup();
     const errorMessage = 'Invalid credentials';

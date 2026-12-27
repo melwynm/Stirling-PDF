@@ -98,6 +98,21 @@ describe('AuthCallback', () => {
     });
   });
 
+  it('should pass the reason for a refused login to the login page', async () => {
+    window.history.replaceState({}, '', '/auth/callback?errorOAuth=access_denied');
+
+    render(
+      <BrowserRouter>
+        <AuthCallback />
+      </BrowserRouter>
+    );
+
+    await waitFor(() => {
+      expect(mockNavigate).toHaveBeenCalledWith('/login?errorOAuth=access_denied', { replace: true });
+    });
+    window.history.replaceState({}, '', '/');
+  });
+
   it('should redirect to login when token validation fails', async () => {
     const invalidToken = 'invalid-oauth-token';
     window.location.hash = `#access_token=${invalidToken}`;
