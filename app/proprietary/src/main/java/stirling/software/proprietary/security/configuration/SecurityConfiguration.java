@@ -37,6 +37,8 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import jakarta.servlet.DispatcherType;
+
 import lombok.extern.slf4j.Slf4j;
 
 import stirling.software.common.configuration.AppConfig;
@@ -338,7 +340,11 @@ public class SecurityConfiguration {
                                     .alwaysRemember(false));
             http.authorizeHttpRequests(
                     authz ->
-                            authz.requestMatchers(
+                            // Finishing a streamed download is an async dispatch of a request that
+                            // was already authorized; the login is no longer attached to it.
+                            authz.dispatcherTypeMatchers(DispatcherType.ASYNC)
+                                    .permitAll()
+                                    .requestMatchers(
                                             req -> {
                                                 String uri = req.getRequestURI();
                                                 String contextPath = req.getContextPath();

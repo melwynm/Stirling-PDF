@@ -60,6 +60,13 @@ export default function AuthCallback() {
         const params = new URLSearchParams(hash);
         const token = params.get('access_token');
 
+        // The server sends the reason here when the identity provider refuses the login
+        const errorCode = new URLSearchParams(window.location.search).get('errorOAuth');
+        if (!token && errorCode) {
+          navigate(`/login?errorOAuth=${encodeURIComponent(errorCode)}`, { replace: true });
+          return;
+        }
+
         if (!token) {
           console.error(`[AuthCallback:${executionId}] ❌ No access_token in URL fragment`);
           navigate('/login', {
