@@ -377,7 +377,9 @@ jobs:
           fail-on-error: false
 
   test-build-docker-images:
-    if: github.event_name == 'pull_request' && needs.files-changed.outputs.project == 'true'
+    # check-licence is skipped unless a build file changes. Without a status check here, GitHub
+    # would then skip this job too.
+    if: ${{ !cancelled() && !failure() && github.event_name == 'pull_request' && needs.files-changed.outputs.project == 'true' }}
     needs: [files-changed, build, check-generateOpenApiDocs, check-licence]
     runs-on: ubuntu-latest
     strategy:
