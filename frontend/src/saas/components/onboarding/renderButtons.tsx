@@ -1,4 +1,3 @@
-import React from 'react';
 import { Button, Group, ActionIcon } from '@mantine/core';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import { TFunction } from 'i18next';

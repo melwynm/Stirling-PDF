@@ -1,4 +1,3 @@
-import React from 'react';
 import { Modal, Stack } from '@mantine/core';
 import DiamondOutlinedIcon from '@mui/icons-material/DiamondOutlined';
 import { useTranslation } from 'react-i18next';

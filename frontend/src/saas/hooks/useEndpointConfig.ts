@@ -3,6 +3,11 @@ import { isAxiosError } from 'axios';
 import apiClient from '@app/services/apiClient';
 import type { EndpointAvailabilityDetails } from '@app/types/endpointAvailability';
 
+interface EndpointStatuses {
+  status: Record<string, boolean>;
+  details: Record<string, EndpointAvailabilityDetails>;
+}
+
 // Track globally fetched endpoint sets to prevent duplicate fetches across components
 const globalFetchedSets = new Set<string>();
 const globalEndpointCache: Record<string, EndpointAvailabilityDetails> = {};
@@ -76,7 +81,7 @@ export function useMultipleEndpointsEnabled(endpoints: string[]): {
     // Skip if we already fetched these exact endpoints globally
     if (!force && globalFetchedSets.has(endpointsKey)) {
       console.debug('[useEndpointConfig] Already fetched these endpoints globally, using cache');
-      const cached = endpoints.reduce(
+      const cached = endpoints.reduce<EndpointStatuses>(
         (acc, endpoint) => {
           const cachedDetails = globalEndpointCache[endpoint];
           if (cachedDetails) {
@@ -85,7 +90,7 @@ export function useMultipleEndpointsEnabled(endpoints: string[]): {
           }
           return acc;
         },
-        { status: {} as Record<string, boolean>, details: {} as Record<string, EndpointAvailabilityDetails> }
+        { status: {}, details: {} }
       );
       setEndpointStatus(cached.status);
       setEndpointDetails(prev => ({ ...prev, ...cached.details }));
@@ -107,7 +112,7 @@ export function useMultipleEndpointsEnabled(endpoints: string[]): {
       const newEndpoints = endpoints.filter(ep => !(ep in globalEndpointCache));
       if (newEndpoints.length === 0) {
         console.debug('[useEndpointConfig] All endpoints already in global cache');
-        const cached = endpoints.reduce(
+        const cached = endpoints.reduce<EndpointStatuses>(
           (acc, endpoint) => {
             const cachedDetails = globalEndpointCache[endpoint];
             if (cachedDetails) {
@@ -116,7 +121,7 @@ export function useMultipleEndpointsEnabled(endpoints: string[]): {
             }
             return acc;
           },
-          { status: {} as Record<string, boolean>, details: {} as Record<string, EndpointAvailabilityDetails> }
+          { status: {}, details: {} }
         );
         setEndpointStatus(cached.status);
         setEndpointDetails(prev => ({ ...prev, ...cached.details }));
@@ -138,7 +143,7 @@ export function useMultipleEndpointsEnabled(endpoints: string[]): {
         };
       });
       // Get all requested endpoints from cache (including previously cached ones)
-      const fullStatus = endpoints.reduce(
+      const fullStatus = endpoints.reduce<EndpointStatuses>(
         (acc, endpoint) => {
           const cachedDetails = globalEndpointCache[endpoint];
           if (cachedDetails) {
@@ -149,7 +154,7 @@ export function useMultipleEndpointsEnabled(endpoints: string[]): {
           }
           return acc;
         },
-        { status: {} as Record<string, boolean>, details: {} as Record<string, EndpointAvailabilityDetails> }
+        { status: {}, details: {} }
       );
       setEndpointStatus(fullStatus.status);
       setEndpointDetails(prev => ({ ...prev, ...fullStatus.details }));
@@ -158,7 +163,7 @@ export function useMultipleEndpointsEnabled(endpoints: string[]): {
       // On 401 (auth error), use optimistic fallback instead of disabling
       if (isAxiosError(err) && err.response?.status === 401) {
         console.warn('[useEndpointConfig] 401 error - using optimistic fallback');
-        const optimisticStatus = endpoints.reduce(
+        const optimisticStatus = endpoints.reduce<EndpointStatuses>(
           (acc, endpoint) => {
             const optimisticDetails: EndpointAvailabilityDetails = { enabled: true, reason: null };
             acc.status[endpoint] = true;
@@ -166,7 +171,7 @@ export function useMultipleEndpointsEnabled(endpoints: string[]): {
             globalEndpointCache[endpoint] = optimisticDetails;
             return acc;
           },
-          { status: {} as Record<string, boolean>, details: {} as Record<string, EndpointAvailabilityDetails> }
+          { status: {}, details: {} }
         );
         setEndpointStatus(optimisticStatus.status);
         setEndpointDetails(prev => ({ ...prev, ...optimisticStatus.details }));
@@ -178,14 +183,14 @@ export function useMultipleEndpointsEnabled(endpoints: string[]): {
       console.error('[EndpointConfig] Failed to check multiple endpoints:', err);
 
       // Fallback: assume all endpoints are enabled on error (optimistic)
-      const optimisticStatus = endpoints.reduce(
+      const optimisticStatus = endpoints.reduce<EndpointStatuses>(
         (acc, endpoint) => {
           const optimisticDetails: EndpointAvailabilityDetails = { enabled: true, reason: null };
           acc.status[endpoint] = true;
           acc.details[endpoint] = optimisticDetails;
         return acc;
         },
-        { status: {} as Record<string, boolean>, details: {} as Record<string, EndpointAvailabilityDetails> }
+        { status: {}, details: {} }
       );
       setEndpointStatus(optimisticStatus.status);
       setEndpointDetails(prev => ({ ...prev, ...optimisticStatus.details }));

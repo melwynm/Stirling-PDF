@@ -1,4 +1,3 @@
-import React from 'react';
 import { TooltipData } from '@app/types/charts';
 
 interface StackedBarTooltipProps {

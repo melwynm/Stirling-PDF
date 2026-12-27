@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useCallback, useId } from 'react';
+import { useEffect, useMemo, useRef, useCallback, useId } from 'react';
 import { Group, Loader, Text } from '@mantine/core';
 import * as d3 from 'd3';
 import { StackedBarChartProps, TooltipData, FractionData } from '@app/types/charts';
@@ -190,9 +190,9 @@ export default function StackedBarChart({
           setTooltipContent(html);
           const tooltip = tooltipRef.current;
           if (tooltip) tooltip.style.opacity = '1';
-          positionTooltip(event as unknown as MouseEvent);
+          positionTooltip(event);
         })
-        .on('mousemove', (event: MouseEvent) => positionTooltip(event as unknown as MouseEvent))
+        .on('mousemove', (event: MouseEvent) => positionTooltip(event))
         .on('mouseleave', hideTooltip);
 
       // Animate reveal of used segments (only on first load, not on re-renders)
