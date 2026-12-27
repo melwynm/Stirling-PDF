@@ -10,6 +10,7 @@ import Login from "@app/routes/Login";
 import Signup from "@app/routes/Signup";
 import AuthCallback from "@app/routes/AuthCallback";
 import InviteAccept from "@app/routes/InviteAccept";
+import InviteLinkRedirect from "@app/routes/InviteLinkRedirect";
 import MobileScannerPage from "@app/pages/MobileScannerPage";
 import MobileSignPage from "@app/pages/MobileSignPage";
 import PublicRecipientSigningPage from "@app/pages/PublicRecipientSigningPage";
@@ -71,6 +72,7 @@ export default function App() {
                   <Route path="/signup" element={<Signup />} />
                   <Route path="/auth/callback" element={<AuthCallback />} />
                   <Route path="/invite/:token" element={<InviteAccept />} />
+                  <Route path="/invite" element={<InviteLinkRedirect />} />
 
                   {/* Main app routes - Landing handles auth logic */}
                   <Route path="/*" element={<Landing />} />

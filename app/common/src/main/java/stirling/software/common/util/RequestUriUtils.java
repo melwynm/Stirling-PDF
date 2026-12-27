@@ -96,7 +96,6 @@ public class RequestUriUtils {
         // Blocklist of backend/non-frontend paths that should still go through filters
         String[] backendOnlyPrefixes = {
             "/register",
-            "/invite",
             "/pipeline",
             "/pdfjs",
             "/pdfjs-legacy",
@@ -122,6 +121,17 @@ public class RequestUriUtils {
 
         // Allow root and any extensionless path (React Router will handle these)
         return !normalizedUri.contains(".");
+    }
+
+    /**
+     * Whether a GET request for this address is answered with the web app's own page. The page is
+     * the same for everyone and holds no data: it asks for a login itself when one is needed, so it
+     * can be sent to people who are not signed in. The address is decoded first, so an encoded API
+     * address is not mistaken for a page.
+     */
+    public static boolean isAppPage(String contextPath, String requestURI) {
+        return requestURI != null
+                && isFrontendRoute("", normalizeUri(contextPath, requestURI));
     }
 
     public static boolean isTrackableResource(String requestURI) {

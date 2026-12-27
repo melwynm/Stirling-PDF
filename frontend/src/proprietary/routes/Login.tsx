@@ -12,6 +12,7 @@ import apiClient from '@app/services/apiClient';
 import { BASE_PATH } from '@app/constants/app';
 import { type OAuthProvider } from '@app/auth/oauthTypes';
 import { updateSupportedLanguages } from '@app/i18n';
+import { storeReturnPath, toReturnPath } from '@app/utils/loginRedirect';
 
 // Import login components
 import LoginHeader from '@app/routes/login/LoginHeader';
@@ -36,6 +37,8 @@ export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
+  // The page the person asked for before being sent here
+  const returnPath = toReturnPath(searchParams.get('from'));
   const { session, loading } = useAuth();
   const { refetch } = useAppConfig();
   const { t } = useTranslation();
@@ -140,7 +143,7 @@ export default function Login() {
       if (result.status === 'up') {
         await refetch();
         if (loginDisabled) {
-          navigate('/', { replace: true });
+          navigate(returnPath, { replace: true });
         }
       }
     };
@@ -148,24 +151,24 @@ export default function Login() {
       void tick();
     }, 5000);
     return () => window.clearInterval(intervalId);
-  }, [backendProbe.status, backendProbe.loginDisabled, backendProbe.probe, refetch, navigate, loginDisabled]);
+  }, [backendProbe.status, backendProbe.loginDisabled, backendProbe.probe, refetch, navigate, loginDisabled, returnPath]);
 
   // Redirect immediately if user has valid session (JWT already validated by AuthProvider)
   useEffect(() => {
     if (!loading && session) {
-      console.debug('[Login] User already authenticated, redirecting to home');
-      navigate('/', { replace: true });
+      console.debug('[Login] User already authenticated, leaving the login page');
+      navigate(returnPath, { replace: true });
     }
-  }, [session, loading, navigate]);
+  }, [session, loading, navigate, returnPath]);
 
   // If backend reports login is disabled, redirect to home (anonymous mode)
   useEffect(() => {
     if (backendProbe.loginDisabled) {
       // Slight delay to allow state updates before redirecting
-      const id = setTimeout(() => navigate('/', { replace: true }), 0);
+      const id = setTimeout(() => navigate(returnPath, { replace: true }), 0);
       return () => clearTimeout(id);
     }
-  }, [backendProbe.loginDisabled, navigate]);
+  }, [backendProbe.loginDisabled, navigate, returnPath]);
 
   useEffect(() => {
     if (backendProbe.status === 'up') {
@@ -183,7 +186,7 @@ export default function Login() {
         // Check if login is disabled - if so, redirect to home
         if (data.enableLogin === false) {
           console.debug('[Login] Login disabled, redirecting to home');
-          navigate('/');
+          navigate(returnPath);
           return;
         }
 
@@ -219,7 +222,7 @@ export default function Login() {
     if (backendProbe.status === 'up' || backendProbe.loginDisabled) {
       fetchProviders();
     }
-  }, [navigate, backendProbe.status, backendProbe.loginDisabled]);
+  }, [navigate, backendProbe.status, backendProbe.loginDisabled, returnPath]);
 
   // Update hasSSOProviders and showEmailForm when enabledProviders or loginMethod changes
   useEffect(() => {
@@ -248,6 +251,8 @@ export default function Login() {
       clearLogoutBlock();
 
       console.log(`[Login] Signing in with provider: ${provider}`);
+
+      storeReturnPath(returnPath);
 
       // Redirect to Spring OAuth2 endpoint using the actual provider ID from backend
       // The backend returns the correct registration ID (e.g., 'authentik', 'oidc', 'keycloak')
@@ -370,12 +375,12 @@ export default function Login() {
 
   // If login is disabled, short-circuit to home (avoids rendering the form after retry)
   if (loginDisabled) {
-    return <Navigate to="/" replace />;
+    return <Navigate to={returnPath} replace />;
   }
 
   // Show logged in state if authenticated
   if (session && !loading) {
-    return <LoggedInState />;
+    return <LoggedInState returnPath={returnPath} />;
   }
 
   // If backend isn't ready yet, show a lightweight status screen instead of the form
@@ -385,7 +390,7 @@ export default function Login() {
       const result = await backendProbe.probe();
       if (result.status === 'up') {
         await refetch();
-        navigate('/', { replace: true });
+        navigate(returnPath, { replace: true });
       }
     };
     return (

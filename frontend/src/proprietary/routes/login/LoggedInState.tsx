@@ -4,7 +4,11 @@ import { useAuth } from '@app/auth/UseSession';
 import { useTranslation } from 'react-i18next';
 import { useLogoPath } from '@app/hooks/useLogoPath';
 
-export default function LoggedInState() {
+interface LoggedInStateProps {
+  returnPath?: string;
+}
+
+export default function LoggedInState({ returnPath = '/' }: LoggedInStateProps) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { t } = useTranslation();
@@ -12,11 +16,11 @@ export default function LoggedInState() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      navigate('/');
+      navigate(returnPath);
     }, 2000);
 
     return () => clearTimeout(timer);
-  }, [navigate]);
+  }, [navigate, returnPath]);
 
   return (
     <div style={{

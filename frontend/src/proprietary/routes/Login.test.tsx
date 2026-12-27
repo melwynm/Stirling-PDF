@@ -170,6 +170,31 @@ describe('Login', () => {
     });
   });
 
+  it('should return an authenticated user to the page they asked for', async () => {
+    const user = { id: '123', email: 'test@example.com', username: 'testuser', role: 'USER' };
+    vi.mocked(useAuth).mockReturnValue({
+      session: { user, access_token: 'mock-token', expires_in: 3600 },
+      user,
+      loading: false,
+      error: null,
+      signOut: vi.fn(),
+      refreshSession: vi.fn(),
+    });
+
+    render(
+      <TestWrapper>
+        <MemoryRouter initialEntries={['/login?from=%2Fsign']}>
+          <Login />
+        </MemoryRouter>
+      </TestWrapper>
+    );
+
+    await waitFor(() => {
+      expect(mockNavigate).toHaveBeenCalledWith('/sign', { replace: true });
+    });
+    expect(mockNavigate).not.toHaveBeenCalledWith('/', { replace: true });
+  });
+
   it('should show loading state while auth is loading', () => {
     vi.mocked(useAuth).mockReturnValue({
       session: null,

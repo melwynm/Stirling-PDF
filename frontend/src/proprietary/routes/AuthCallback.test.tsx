@@ -79,6 +79,31 @@ describe('AuthCallback', () => {
     });
   });
 
+  it('should open the page asked for before the login', async () => {
+    window.sessionStorage.setItem('stirling_login_return_path', '/sign');
+    window.location.hash = '#access_token=oauth-jwt-token';
+    vi.mocked(springAuth.getSession).mockResolvedValueOnce({
+      data: {
+        session: {
+          user: { id: '123', email: 'oauth@example.com', username: 'oauthuser', role: 'USER' },
+          access_token: 'oauth-jwt-token',
+          expires_in: 3600,
+        },
+      },
+      error: null,
+    });
+
+    render(
+      <BrowserRouter>
+        <AuthCallback />
+      </BrowserRouter>
+    );
+
+    await waitFor(() => {
+      expect(mockNavigate).toHaveBeenCalledWith('/sign', { replace: true });
+    });
+  });
+
   it('should redirect to login when no access token in hash', async () => {
     // No hash or empty hash
     window.location.hash = '';

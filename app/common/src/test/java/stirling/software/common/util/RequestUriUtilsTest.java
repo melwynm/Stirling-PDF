@@ -46,4 +46,34 @@ class RequestUriUtilsTest {
             String contextPath, String uri, String expected) {
         assertEquals(expected, RequestUriUtils.normalizeUri(contextPath, uri));
     }
+
+    @ParameterizedTest
+    @CsvSource({
+        "'',/",
+        "'',/sign",
+        "'',/sign-request/token-1",
+        "'',/invite",
+        "'',/invite/token-1",
+        "/pdf,/pdf/",
+        "/pdf,/pdf/sign"
+    })
+    void appPagesAreRecognised(String contextPath, String uri) {
+        assertTrue(RequestUriUtils.isAppPage(contextPath, uri));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "'',/api/v1/user/admin",
+        "'',/%61pi/v1/user/admin",
+        "'',/api%2Fv1/user/admin",
+        "/pdf,/pdf/api/v1/user/admin",
+        "/pdf,/%70df/%61pi/v1/user/admin",
+        "'',/files/customer",
+        "'',/actuator/env",
+        "'',/swagger-ui.html",
+        "'',"
+    })
+    void backendAddressesAreNotAppPages(String contextPath, String uri) {
+        assertFalse(RequestUriUtils.isAppPage(contextPath, uri));
+    }
 }
