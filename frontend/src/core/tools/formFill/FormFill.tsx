@@ -1,17 +1,14 @@
 /**
- * FormFill: The tool component that renders in the left ToolPanel
- * when the "Fill Form" tool is selected.
- *
- * Redesigned with:
- * - Mode tabs for future extensibility (Fill / Make / Batch / Modify)
- * - Clean visual hierarchy with proper spacing
- * - Shared FieldInput component (eliminates duplication)
- * - CSS module for theme-consistent styling
- * - Status bar at bottom for contextual info
+ * Form Editor tool panel: fill values, create new fields, or modify existing ones.
  */
-import React, { useEffect, useCallback, useState, useRef, useMemo } from 'react';
+import React, {
+  useEffect,
+  useCallback,
+  useState,
+  useRef,
+  useMemo,
+} from "react";
 import {
-  Button,
   Text,
   Alert,
   Switch,
@@ -20,73 +17,72 @@ import {
   Progress,
   Tooltip,
   ActionIcon,
-} from '@mantine/core';
-import { useFormFill, useAllFormValues } from '@app/tools/formFill/FormFillContext';
-import { useNavigation } from '@app/contexts/NavigationContext';
-import { useViewer } from '@app/contexts/ViewerContext';
-import { useFileState } from '@app/contexts/FileContext';
-import { Skeleton } from '@mantine/core';
-import { isStirlingFile, getFormFillFileId } from '@app/types/fileContext';
-import type { BaseToolProps } from '@app/types/tool';
-import type { FormField } from '@app/tools/formFill/types';
-import { FieldInput } from '@app/tools/formFill/FieldInput';
-import { FIELD_TYPE_ICON, FIELD_TYPE_COLOR } from '@app/tools/formFill/fieldMeta';
-import SaveIcon from '@mui/icons-material/Save';
-import RefreshIcon from '@mui/icons-material/Refresh';
-import WarningAmberIcon from '@mui/icons-material/WarningAmber';
-import EditNoteIcon from '@mui/icons-material/EditNote';
-import PostAddIcon from '@mui/icons-material/PostAdd';
-import FileCopyIcon from '@mui/icons-material/FileCopy';
-import BuildCircleIcon from '@mui/icons-material/BuildCircle';
-import DescriptionIcon from '@mui/icons-material/Description';
-import FileDownloadIcon from '@mui/icons-material/FileDownload';
-import { extractFormFieldsCsv, extractFormFieldsXlsx } from '@app/tools/formFill/formApi';
-import styles from '@app/tools/formFill/FormFill.module.css';
+  Button,
+  SegmentedControl,
+} from "@mantine/core";
+import { UnsavedChangesDialog } from "@app/components/shared/UnsavedChangesDialog";
+import { useTranslation } from "react-i18next";
+import { isAxiosError } from "axios";
+import {
+  useFormFill,
+  useAllFormValues,
+} from "@app/tools/formFill/FormFillContext";
+import { useNavigation } from "@app/contexts/NavigationContext";
+import { useFieldShortcuts } from "@app/tools/formFill/useFieldShortcuts";
+import { serverMessage } from "@app/tools/formFill/serverMessage";
+import { useViewer } from "@app/contexts/ViewerContext";
+import { useAllFiles, useFileState } from "@app/contexts/FileContext";
+import { Skeleton } from "@mantine/core";
+import { isStirlingFile, getFormFillFileId } from "@app/types/fileContext";
+import type { BaseToolProps } from "@app/types/tool";
+import type { FormField } from "@app/tools/formFill/types";
+import { FieldInput } from "@app/tools/formFill/FieldInput";
+import {
+  FIELD_TYPE_ICON,
+  FIELD_TYPE_COLOR,
+} from "@app/tools/formFill/fieldMeta";
+import EditNoteIcon from "@mui/icons-material/EditNote";
+import PostAddIcon from "@mui/icons-material/PostAdd";
+import BuildCircleIcon from "@mui/icons-material/BuildCircle";
+import WarningAmberIcon from "@mui/icons-material/WarningAmber";
+import SaveIcon from "@mui/icons-material/Save";
+import RefreshIcon from "@mui/icons-material/Refresh";
+import FileDownloadIcon from "@mui/icons-material/FileDownload";
+import DescriptionIcon from "@mui/icons-material/Description";
+import {
+  extractFormFieldsCsv,
+  extractFormFieldsXlsx,
+} from "@app/tools/formFill/formApi";
+import type { FormMode } from "@app/tools/formFill/types";
+import { FormFieldCreatePanel } from "@app/tools/formFill/FormFieldCreatePanel";
+import { FormFieldModifyPanel } from "@app/tools/formFill/FormFieldModifyPanel";
+import { dispatchFormApply } from "@app/tools/formFill/formFillEvents";
+import { useFormAutoMode } from "@app/tools/formFill/useFormAutoMode";
+import styles from "@app/tools/formFill/FormFill.module.css";
 
 // ---------------------------------------------------------------------------
 // Mode tabs — extensible for future form tools
 // ---------------------------------------------------------------------------
 
-type FormMode = 'fill' | 'make' | 'batch' | 'modify';
-
 interface ModeTabDef {
   id: FormMode;
   label: string;
   icon: React.ReactNode;
-  ready: boolean;
 }
-
-const _MODE_TABS: ModeTabDef[] = [
-  { id: 'fill', label: 'Fill', icon: <EditNoteIcon className={styles.modeTabIcon} />, ready: true },
-  { id: 'make', label: 'Create', icon: <PostAddIcon className={styles.modeTabIcon} />, ready: false },
-  { id: 'batch', label: 'Batch', icon: <FileCopyIcon className={styles.modeTabIcon} />, ready: false },
-  { id: 'modify', label: 'Modify', icon: <BuildCircleIcon className={styles.modeTabIcon} />, ready: false },
-];
-
-// ---------------------------------------------------------------------------
-// Coming-soon placeholder for unimplemented tabs
-// ---------------------------------------------------------------------------
-
-// ComingSoonPlaceholder — re-enable when mode tabs are exposed
-// function ComingSoonPlaceholder({ mode }: { mode: ModeTabDef }) {
-//   return (
-//     <div className={styles.comingSoon}>
-//       <DescriptionIcon className={styles.comingSoonIcon} />
-//       <div className={styles.comingSoonTitle}>{mode.label} Forms</div>
-//       <div className={styles.comingSoonDesc}>
-//         This feature is coming soon. Stay tuned!
-//       </div>
-//     </div>
-//   );
-// }
 
 // ---------------------------------------------------------------------------
 // Main FormFill component
 // ---------------------------------------------------------------------------
 
 const FormFill = (_props: BaseToolProps) => {
-  const { selectedTool } = useNavigation();
-  const { selectors, state: fileState } = useFileState();
+  const { t } = useTranslation();
+  const {
+    selectedTool,
+    registerUnsavedChangesChecker,
+    unregisterUnsavedChangesChecker,
+    setHasUnsavedChanges,
+  } = useNavigation();
+  const { state: fileState } = useFileState();
 
   const {
     state: formState,
@@ -95,25 +91,59 @@ const FormFill = (_props: BaseToolProps) => {
     setValue,
     setActiveField,
     validateForm,
+    mode,
+    setMode,
+    hasUncommittedChanges,
+    commitDesign,
+    discardDesign,
+    discardValues,
+    pendingFields,
+    modifiedFields,
+    deletedFieldNames,
+    saving,
+    setSaving,
+    setCreationType,
+    setSelectedField,
+    setPreviewing,
+    forFileId,
+    draftHandlersRef,
   } = useFormFill();
+
+  const MODE_TABS: ModeTabDef[] = useMemo(
+    () => [
+      {
+        id: "fill",
+        label: t("formFill.mode.fill", "Fill"),
+        icon: (
+          <EditNoteIcon sx={{ fontSize: "1rem" }} className={styles.modeTabIcon} />
+        ),
+      },
+      {
+        id: "create",
+        label: t("formFill.mode.create", "Create"),
+        icon: (
+          <PostAddIcon sx={{ fontSize: "1rem" }} className={styles.modeTabIcon} />
+        ),
+      },
+      {
+        id: "modify",
+        label: t("formFill.mode.modify", "Modify"),
+        icon: <BuildCircleIcon sx={{ fontSize: "1rem" }} className={styles.modeTabIcon} />,
+      },
+    ],
+    [t],
+  );
 
   const allValues = useAllFormValues();
   const { validationErrors } = formState;
 
   const { scrollActions } = useViewer();
 
-  // Mode system is temporarily restricted to 'fill' only.
-  // Other modes (make, batch, modify) are defined above but not yet exposed in the UI.
-  // When ready, uncomment the SegmentedControl and mode state below.
-  // const [mode, setMode] = useState<FormMode>('fill');
-  const mode: FormMode = 'fill';
   const [flatten, setFlatten] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [extracting, setExtracting] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const [lastSavedFlatten, setLastSavedFlatten] = useState<boolean | null>(null);
-  const flattenChanged = lastSavedFlatten !== null && flatten !== lastSavedFlatten;
+  const flattenChanged = flatten;
 
   const savingRef = useRef(false);
 
@@ -121,9 +151,9 @@ const FormFill = (_props: BaseToolProps) => {
     setExtracting(true);
     try {
       const data = JSON.stringify(allValues, null, 2);
-      const blob = new Blob([data], { type: 'application/json' });
+      const blob = new Blob([data], { type: "application/json" });
       const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
+      const a = document.createElement("a");
       a.href = url;
       a.download = `form-data-${new Date().getTime()}.json`;
       a.click();
@@ -134,21 +164,54 @@ const FormFill = (_props: BaseToolProps) => {
     }
   }, [allValues]);
   const activeFieldRef = useRef<HTMLDivElement>(null);
-  const isDirtyRef = useRef(formState.isDirty);
-  isDirtyRef.current = formState.isDirty;
+  useFieldShortcuts();
 
-  const activeFiles = selectors.getFiles();
+  const isDirtyRef = useRef(formState.isDirty);
+  isDirtyRef.current = formState.isDirty || flatten;
+
+  // Fields drawn or edited but never applied are lost on navigation, so the app's existing
+  // leave-warning needs to hear about them the way other tools report theirs.
+  const hasUncommittedRef = useRef(false);
+  hasUncommittedRef.current = hasUncommittedChanges;
+  useEffect(() => {
+    registerUnsavedChangesChecker(
+      () =>
+        hasUncommittedRef.current || isDirtyRef.current || savingRef.current,
+    );
+    return () => unregisterUnsavedChangesChecker();
+  }, [registerUnsavedChangesChecker, unregisterUnsavedChangesChecker]);
+
+  // requestNavigation gates on this flag rather than on the checker above.
+  useEffect(() => {
+    setHasUnsavedChanges(
+      hasUncommittedChanges || formState.isDirty || flatten || saving,
+    );
+  }, [
+    hasUncommittedChanges,
+    formState.isDirty,
+    flatten,
+    saving,
+    setHasUnsavedChanges,
+  ]);
+
+  // Subscribing read: getFiles() during render doesn't re-run when the workbench
+  // changes, so the panel kept showing the pre-hydration (or pre-version) file.
+  const { files: activeFiles } = useAllFiles();
   const selectedFileIds = fileState.ui.selectedFileIds;
   const currentFile = useMemo(() => {
     if (activeFiles.length === 0) return null;
+    // The viewer loaded these fields from this file, so edits must go back to the same one.
+    const loaded =
+      forFileId && activeFiles.find((f) => getFormFillFileId(f) === forFileId);
+    if (loaded) return loaded;
     if (selectedFileIds.length > 0) {
       const sel = activeFiles.find(
-        (f) => isStirlingFile(f) && selectedFileIds.includes(f.fileId)
+        (f) => isStirlingFile(f) && selectedFileIds.includes(f.fileId),
       );
       if (sel) return sel;
     }
     return activeFiles[0];
-  }, [activeFiles, selectedFileIds]);
+  }, [activeFiles, selectedFileIds, forFileId]);
 
   const handleExtractCsv = useCallback(async () => {
     if (!currentFile) return;
@@ -156,14 +219,14 @@ const FormFill = (_props: BaseToolProps) => {
     try {
       const blob = await extractFormFieldsCsv(currentFile, allValues);
       const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
+      const a = document.createElement("a");
       a.href = url;
       a.download = `form-data-${new Date().getTime()}.csv`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 250);
     } catch (err) {
-      console.error('[FormFill] CSV extraction failed:', err);
-      setSaveError('Failed to extract CSV');
+      console.error("[FormFill] CSV extraction failed:", err);
+      setSaveError(t("formFill.extractCsvError", "Failed to extract CSV"));
     } finally {
       setExtracting(false);
     }
@@ -175,69 +238,151 @@ const FormFill = (_props: BaseToolProps) => {
     try {
       const blob = await extractFormFieldsXlsx(currentFile, allValues);
       const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
+      const a = document.createElement("a");
       a.href = url;
       a.download = `form-data-${new Date().getTime()}.xlsx`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 250);
     } catch (err) {
-      console.error('[FormFill] XLSX extraction failed:', err);
-      setSaveError('Failed to extract XLSX');
+      console.error("[FormFill] XLSX extraction failed:", err);
+      setSaveError(t("formFill.extractXlsxError", "Failed to extract XLSX"));
     } finally {
       setExtracting(false);
     }
   }, [currentFile, allValues]);
 
-  const isActive = selectedTool === 'formFill';
+  const isActive = selectedTool === "formFill";
+  useFormAutoMode(getFormFillFileId(currentFile), isActive);
+
+  // Arming lives in an app-level provider, so leaving the tool would otherwise keep the page
+  // in crosshair mode and stage fields for whatever the user opened next.
+  useEffect(() => {
+    if (isActive) return;
+    setCreationType(null);
+    setSelectedField(null);
+    setPreviewing(false);
+  }, [isActive, setCreationType, setSelectedField, setPreviewing]);
 
   useEffect(() => {
     if (formState.activeFieldName && activeFieldRef.current) {
       activeFieldRef.current.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
+        behavior: "smooth",
+        block: "center",
       });
     }
   }, [formState.activeFieldName]);
 
-  const handleSave = useCallback(async () => {
-    // Ref-based guard prevents concurrent saves that cause file duplication
-    if (savingRef.current) return;
-    if (!currentFile || !isStirlingFile(currentFile)) return;
-
-    if (!validateForm()) {
-      setSaveError('Please fill in all required fields');
-      return;
+  const handleSave = useCallback(async (): Promise<boolean> => {
+    if (
+      savingRef.current ||
+      formState.loading ||
+      !currentFile ||
+      !isStirlingFile(currentFile) ||
+      getFormFillFileId(currentFile) !== forFileId
+    )
+      return false;
+    if (mode === "fill" && !validateForm()) {
+      setSaveError(
+        t("formFill.requiredFieldsError", "Please fill in all required fields"),
+      );
+      return false;
     }
-
     savingRef.current = true;
     setSaving(true);
     setSaveError(null);
-
     try {
-      const filledBlob = await submitForm(currentFile, flatten);
-
-      // Track the flatten value at save so toggling it later re-enables Save
-      setLastSavedFlatten(flatten);
-
-      // Dispatch to the viewer's handleFormApply via custom event.
-      // This ensures the viewer tracks the new file ID, preserves
-      // scroll position and rotation — instead of our own consumeFiles
-      // call which would lose the viewer's file tracking context.
-      const event = new CustomEvent('formfill:apply', { detail: { blob: filledBlob } });
-      window.dispatchEvent(event);
-    } catch (err: any) {
-      const message = err?.response?.status === 413
-        ? 'File too large. Try reducing the PDF size first.'
-        : err?.response?.status === 400
-        ? 'Invalid form data. Please check all fields.'
-        : err?.message || 'Failed to save filled form';
-      setSaveError(message);
-      console.error('[FormFill] Save failed:', err);
+      if (mode === "fill") {
+        await dispatchFormApply(await submitForm(currentFile, flatten));
+        setFlatten(false);
+      } else {
+        await commitDesign(currentFile, dispatchFormApply);
+      }
+      return true;
+    } catch (err) {
+      const status = isAxiosError(err) ? err.response?.status : undefined;
+      setSaveError(
+        (await serverMessage(err)) ||
+          (status === 413
+            ? "File too large. Try reducing the PDF size first."
+            : undefined) ||
+          (err instanceof Error ? err.message : undefined) ||
+          t("formFill.applyFailed", "Could not apply the changes"),
+      );
+      return false;
     } finally {
       savingRef.current = false;
       setSaving(false);
     }
-  }, [currentFile, submitForm, flatten, validateForm]);
+  }, [
+    formState.loading,
+    currentFile,
+    forFileId,
+    mode,
+    validateForm,
+    t,
+    setSaving,
+    submitForm,
+    flatten,
+    commitDesign,
+  ]);
+
+  const discardCurrentDraft = useCallback(() => {
+    if (mode === "fill") {
+      discardValues();
+      setFlatten(false);
+    } else {
+      discardDesign();
+    }
+    setSaveError(null);
+  }, [mode, discardValues, discardDesign]);
+
+  useEffect(() => {
+    if (!isActive) return;
+    const handlers = { save: handleSave, discard: discardCurrentDraft };
+    draftHandlersRef.current = handlers;
+    return () => {
+      if (draftHandlersRef.current === handlers) draftHandlersRef.current = null;
+    };
+  }, [isActive, handleSave, discardCurrentDraft, draftHandlersRef]);
+
+  const [pendingMode, setPendingMode] = useState<FormMode | null>(null);
+  const requestMode = useCallback(
+    (next: FormMode) => {
+      if (next === mode || saving || formState.loading) return;
+      const crossesSurface = (mode === "fill") !== (next === "fill");
+      if (
+        crossesSurface &&
+        (formState.isDirty || flatten || hasUncommittedChanges)
+      ) {
+        setPendingMode(next);
+        return;
+      }
+      setSaveError(null);
+      setMode(next);
+    },
+    [
+      mode,
+      saving,
+      formState.loading,
+      formState.isDirty,
+      flatten,
+      hasUncommittedChanges,
+      setMode,
+    ],
+  );
+
+  const discardAndSwitch = useCallback(() => {
+    if (savingRef.current) return;
+    discardCurrentDraft();
+    if (pendingMode) setMode(pendingMode);
+    setPendingMode(null);
+  }, [discardCurrentDraft, pendingMode, setMode]);
+
+  const applyAndSwitch = useCallback(async () => {
+    const saved = await handleSave();
+    if (saved && pendingMode) setMode(pendingMode);
+    setPendingMode(null);
+  }, [handleSave, pendingMode, setMode]);
 
   // Keyboard shortcut: Ctrl+S to save
   const flattenChangedRef = useRef(flattenChanged);
@@ -245,26 +390,31 @@ const FormFill = (_props: BaseToolProps) => {
   useEffect(() => {
     if (!isActive) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+      if ((e.ctrlKey || e.metaKey) && e.key === "s") {
         e.preventDefault();
-        if (isDirtyRef.current || flattenChangedRef.current) handleSave();
+        if (
+          isDirtyRef.current ||
+          flattenChangedRef.current ||
+          hasUncommittedRef.current
+        )
+          void handleSave();
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isActive, handleSave]);
 
   // Data loss prevention: warn on beforeunload if dirty
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (formState.isDirty) {
+      if (formState.isDirty || flatten || hasUncommittedChanges || saving) {
         e.preventDefault();
-        e.returnValue = '';
+        e.returnValue = "";
       }
     };
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [formState.isDirty]);
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [formState.isDirty, flatten, hasUncommittedChanges, saving]);
 
   const handleRefresh = useCallback(() => {
     if (currentFile) {
@@ -276,7 +426,7 @@ const FormFill = (_props: BaseToolProps) => {
     (fieldName: string, value: string) => {
       setValue(fieldName, value);
     },
-    [setValue]
+    [setValue],
   );
 
   const handleFieldClick = useCallback(
@@ -286,12 +436,14 @@ const FormFill = (_props: BaseToolProps) => {
         scrollActions.scrollToPage(pageIndex + 1);
       }
     },
-    [setActiveField, scrollActions]
+    [setActiveField, scrollActions],
   );
 
   // Progress tracking
   const fillableFields = useMemo(() => {
-    return formState.fields.filter((f) => f.type !== 'button' && f.type !== 'signature');
+    return formState.fields.filter(
+      (f) => f.type !== "button" && f.type !== "signature",
+    );
   }, [formState.fields]);
 
   // Memoize fillable fields grouped by page (signatures/buttons excluded)
@@ -299,7 +451,9 @@ const FormFill = (_props: BaseToolProps) => {
     const byPage = new Map<number, FormField[]>();
     for (const field of fillableFields) {
       const pageIndex =
-        field.widgets && field.widgets.length > 0 ? field.widgets[0].pageIndex : 0;
+        field.widgets && field.widgets.length > 0
+          ? field.widgets[0].pageIndex
+          : 0;
       if (!byPage.has(pageIndex)) {
         byPage.set(pageIndex, []);
       }
@@ -314,7 +468,7 @@ const FormFill = (_props: BaseToolProps) => {
   const filledCount = useMemo(() => {
     return fillableFields.filter((f) => {
       const v = allValues[f.name];
-      return v && v !== 'Off' && v.trim() !== '';
+      return v && v !== "Off" && v.trim() !== "";
     }).length;
   }, [fillableFields, allValues]);
 
@@ -327,58 +481,91 @@ const FormFill = (_props: BaseToolProps) => {
   const filledRequiredCount = useMemo(() => {
     return requiredFields.filter((f) => {
       const v = allValues[f.name];
-      return v && v !== 'Off' && v.trim() !== '';
+      return v && v !== "Off" && v.trim() !== "";
     }).length;
   }, [requiredFields, allValues]);
 
   if (!isActive) return null;
 
-  // const currentModeDef = MODE_TABS.find((t) => t.id === mode)!;
+  const changeCount =
+    pendingFields.length +
+    deletedFieldNames.length +
+    Object.keys(modifiedFields).filter(
+      (name) => !deletedFieldNames.includes(name),
+    ).length;
+  const designProps = { currentFile, onSave: handleSave, saving, changeCount };
 
   return (
-    <div className={styles.root}>
-      {/* ---- Mode selection (commented out until additional modes are implemented) ----
+    <div className={styles.root} inert={saving}>
+      <UnsavedChangesDialog
+        opened={pendingMode !== null}
+        saving={saving}
+        onKeepWorking={() => {
+          if (!savingRef.current) setPendingMode(null);
+        }}
+        onDiscard={discardAndSwitch}
+        onSave={applyAndSwitch}
+      />
+
+      {/* ---- Mode selection ---- */}
       <div className={styles.modeTabs}>
         <SegmentedControl
           value={mode}
-          onChange={(val) => setMode(val as FormMode)}
+          onChange={(val) => requestMode(val as FormMode)}
           data={MODE_TABS.map((tab) => ({
             value: tab.id,
             label: (
-              <div className={styles.segmentedLabel}>
+              // title carries the full label for locales where it has to ellipsise.
+              <div className={styles.segmentedLabel} title={tab.label}>
                 {tab.icon}
-                <span>{tab.label}</span>
+                <span className={styles.segmentedInnerLabel}>{tab.label}</span>
               </div>
             ),
           }))}
           fullWidth
-          radius="xs"
           size="xs"
-          classNames={{
-            root: styles.segmentedRoot,
-            indicator: styles.segmentedIndicator,
-            control: styles.segmentedControl,
-            label: styles.segmentedInnerLabel,
-          }}
+          aria-label={t("formFill.mode.label", "Form editor mode")}
         />
       </div>
-      ---- */}
 
-      {/* ---- Coming-soon for non-ready tabs (hidden while mode tabs are disabled) ---- */}
-      {/* !currentModeDef.ready && <ComingSoonPlaceholder mode={currentModeDef} /> */}
+      {saveError && (
+        <Alert color="red" variant="light" p="xs" radius="sm">
+          <Text size="xs">{saveError}</Text>
+        </Alert>
+      )}
+      {mode !== "fill" && formState.loading && (
+        <Text size="xs">
+          {t("formFill.analyzingFields", "Analysing form fields...")}
+        </Text>
+      )}
+      {mode !== "fill" && formState.error && (
+        <Alert color="red">{formState.error}</Alert>
+      )}
+
+      {/* ---- Create mode ---- */}
+      {mode === "create" && <FormFieldCreatePanel {...designProps} />}
+
+      {/* ---- Modify mode ---- */}
+      {mode === "modify" && <FormFieldModifyPanel {...designProps} />}
 
       {/* ---- Fill Form content ---- */}
-      {mode === 'fill' && (
+      {mode === "fill" && (
         <>
           {/* Header / controls */}
           <div className={styles.header}>
             {/* Loading state */}
             {formState.loading && (
               <>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "0.5rem",
+                  }}
+                >
                   <Loader size={14} />
                   <Text size="xs" c="dimmed">
-                    Analysing form fields...
+                    {t("formFill.analyzingFields", "Analysing form fields...")}
                   </Text>
                 </div>
                 <Skeleton height={48} radius="sm" />
@@ -406,10 +593,12 @@ const FormFill = (_props: BaseToolProps) => {
                 <div>
                   <div className={styles.progressRow}>
                     <span className={styles.progressLabel}>
-                      {filledCount} / {fillableCount} filled
+                      {filledCount} / {fillableCount}{" "}
+                      {t("formFill.filled", "filled")}
                       {requiredCount > 0 && (
-                        <span style={{ marginLeft: '0.5rem', opacity: 0.7 }}>
-                          ({filledRequiredCount}/{requiredCount} req.)
+                        <span style={{ marginLeft: "0.5rem", opacity: 0.7 }}>
+                          ({filledRequiredCount}/{requiredCount}{" "}
+                          {t("formFill.requiredAbbreviation", "req")}.)
                         </span>
                       )}
                     </span>
@@ -421,22 +610,31 @@ const FormFill = (_props: BaseToolProps) => {
                     </span>
                   </div>
                   <Progress
-                    value={fillableCount > 0 ? (filledCount / fillableCount) * 100 : 0}
+                    value={
+                      fillableCount > 0
+                        ? (filledCount / fillableCount) * 100
+                        : 0
+                    }
                     size={6}
                     radius="xl"
-                    color={filledRequiredCount === requiredCount ? 'teal' : 'blue'}
+                    color={
+                      filledRequiredCount === requiredCount ? "teal" : "blue"
+                    }
                     mt={4}
                   />
                 </div>
 
                 {/* Flatten toggle */}
                 <Switch
-                  label="Flatten after filling"
+                  label={t(
+                    "formFill.flattenAfterFilling",
+                    "Flatten after filling",
+                  )}
                   checked={flatten}
                   onChange={(e) => setFlatten(e.currentTarget.checked)}
                   size="xs"
                   styles={{
-                    label: { fontSize: '0.75rem', cursor: 'pointer' },
+                    label: { fontSize: "0.75rem", cursor: "pointer" },
                   }}
                 />
 
@@ -448,17 +646,27 @@ const FormFill = (_props: BaseToolProps) => {
                       size="xs"
                       onClick={handleSave}
                       loading={saving}
-                      disabled={!formState.isDirty && !flattenChanged}
+                      disabled={
+                        formState.loading ||
+                        (!formState.isDirty && !flattenChanged)
+                      }
                     >
-                      Save
+                      {t("formFill.save", "Save")}
                     </Button>
 
-                    <Tooltip label="Re-scan fields" withArrow position="bottom">
+                    <Tooltip
+                      label={t("formFill.rescanFields", "Re-scan fields")}
+                      withArrow
+                      position="bottom"
+                    >
                       <ActionIcon
-                        variant="light"
+                        variant="default"
                         size="md"
                         onClick={handleRefresh}
-                        aria-label="Re-scan form fields"
+                        aria-label={t(
+                          "formFill.rescanFormFields",
+                          "Re-scan form fields",
+                        )}
                       >
                         <RefreshIcon sx={{ fontSize: 16 }} />
                       </ActionIcon>
@@ -467,8 +675,7 @@ const FormFill = (_props: BaseToolProps) => {
 
                   <div className={styles.secondaryActions}>
                     <Button
-                      variant="light"
-                      color="blue"
+                      variant="default"
                       leftSection={<FileDownloadIcon sx={{ fontSize: 14 }} />}
                       loading={extracting}
                       onClick={handleExtractJson}
@@ -478,8 +685,7 @@ const FormFill = (_props: BaseToolProps) => {
                     </Button>
 
                     <Button
-                      variant="light"
-                      color="blue"
+                      variant="default"
                       leftSection={<FileDownloadIcon sx={{ fontSize: 14 }} />}
                       loading={extracting}
                       onClick={handleExtractCsv}
@@ -489,8 +695,7 @@ const FormFill = (_props: BaseToolProps) => {
                     </Button>
 
                     <Button
-                      variant="light"
-                      color="blue"
+                      variant="default"
                       leftSection={<FileDownloadIcon sx={{ fontSize: 14 }} />}
                       loading={extracting}
                       onClick={handleExtractXlsx}
@@ -502,23 +707,23 @@ const FormFill = (_props: BaseToolProps) => {
                 </div>
 
                 {/* Error message */}
-                {saveError && (
-                  <Alert color="red" variant="light" p="xs" radius="sm">
-                    <Text size="xs">{saveError}</Text>
-                  </Alert>
-                )}
               </>
             )}
 
             {/* Empty state */}
-            {!formState.loading && formState.fields.length === 0 && !formState.error && (
-              <div className={styles.emptyState}>
-                <DescriptionIcon className={styles.emptyStateIcon} />
-                <span className={styles.emptyStateText}>
-                  No fillable form fields found in this PDF.
-                </span>
-              </div>
-            )}
+            {!formState.loading &&
+              formState.fields.length === 0 &&
+              !formState.error && (
+                <div className={styles.emptyState}>
+                  <DescriptionIcon sx={{ fontSize: "2.5rem" }} className={styles.emptyStateIcon} />
+                  <span className={styles.emptyStateText}>
+                    {t(
+                      "formFill.noFields",
+                      "No fillable form fields found in this PDF.",
+                    )}
+                  </span>
+                </div>
+              )}
           </div>
 
           {/* ---- Scrollable field list ---- */}
@@ -532,12 +737,13 @@ const FormFill = (_props: BaseToolProps) => {
                       style={i === 0 ? { marginTop: 0 } : undefined}
                     >
                       <Text className={styles.pageDividerLabel}>
-                        Page {pageIdx + 1}
+                        {t("page", "Page")} {pageIdx + 1}
                       </Text>
                     </div>
 
                     {fieldsByPage.get(pageIdx)!.map((field) => {
-                      const isFieldActive = formState.activeFieldName === field.name;
+                      const isFieldActive =
+                        formState.activeFieldName === field.name;
                       const hasError = !!validationErrors[field.name];
                       const pageIndex =
                         field.widgets && field.widgets.length > 0
@@ -549,16 +755,17 @@ const FormFill = (_props: BaseToolProps) => {
                           key={field.name}
                           ref={isFieldActive ? activeFieldRef : undefined}
                           className={`${styles.fieldCard} ${
-                            isFieldActive ? styles.fieldCardActive : ''
-                          } ${hasError ? styles.fieldCardError : ''}`}
-                          onClick={() => handleFieldClick(field.name, pageIndex)}
+                            isFieldActive ? styles.fieldCardActive : ""
+                          } ${hasError ? styles.fieldCardError : ""}`}
+                          onClick={() =>
+                            handleFieldClick(field.name, pageIndex)
+                          }
                         >
                           <div className={styles.fieldHeader}>
                             <span
                               className={styles.fieldTypeIcon}
                               style={{
                                 color: `var(--mantine-color-${FIELD_TYPE_COLOR[field.type]}-6)`,
-                                fontSize: '0.875rem',
                               }}
                             >
                               {FIELD_TYPE_ICON[field.type]}
@@ -567,20 +774,21 @@ const FormFill = (_props: BaseToolProps) => {
                               {field.label || field.name}
                             </span>
                             {field.required && (
-                              <span className={styles.fieldRequired}>req</span>
+                              <span className={styles.fieldRequired}>
+                                {t("formFill.requiredAbbreviation", "req")}
+                              </span>
                             )}
                           </div>
 
-                          {field.type !== 'button' && field.type !== 'signature' && (
-                            <div
-                              className={styles.fieldInputWrap}
-                            >
-                              <FieldInput
-                                field={field}
-                                onValueChange={handleValueChange}
-                              />
-                            </div>
-                          )}
+                          {field.type !== "button" &&
+                            field.type !== "signature" && (
+                              <div className={styles.fieldInputWrap}>
+                                <FieldInput
+                                  field={field}
+                                  onValueChange={handleValueChange}
+                                />
+                              </div>
+                            )}
 
                           {hasError && (
                             <div className={styles.fieldError}>
@@ -606,10 +814,16 @@ const FormFill = (_props: BaseToolProps) => {
           {!formState.loading && formState.fields.length > 0 && (
             <div className={styles.statusBar}>
               <span>
-                {(formState.isDirty || flattenChanged) && <span className={styles.unsavedDot} />}
-                {formState.isDirty || flattenChanged ? 'Unsaved changes' : 'All saved'}
+                {(formState.isDirty || flattenChanged) && (
+                  <span className={styles.unsavedDot} />
+                )}
+                {saving
+                  ? t("formFill.saving", "Saving...")
+                  : formState.isDirty || flattenChanged
+                    ? t("formFill.unsavedChanges", "Unsaved changes")
+                    : t("formFill.allSaved", "All saved")}
               </span>
-              <span>Ctrl+S to save</span>
+              <span>{t("formFill.saveShortcut", "Ctrl+S to save")}</span>
             </div>
           )}
         </>

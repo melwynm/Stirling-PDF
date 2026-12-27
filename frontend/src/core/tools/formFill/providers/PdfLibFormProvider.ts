@@ -309,7 +309,7 @@ function getFieldValue(field: PDFField): string {
       return field.getText() ?? '';
     }
     if (field instanceof PDFCheckBox) {
-      return field.isChecked() ? 'Yes' : 'Off';
+      return field.isChecked() ? field.acroField.getValue().decodeText() : 'Off';
     }
     if (field instanceof PDFDropdown) {
       const selected = field.getSelected();
@@ -762,12 +762,19 @@ export class PdfLibFormProvider implements IFormDataProvider {
         // Skip fields with no visible widgets
         if (widgets.length === 0) continue;
 
+        const options = getFieldOptions(field);
+        if (type === 'radio' && options?.length === widgets.length) {
+          // The value is an /Opt export value when the group has one, which need not match the
+          // appearance state name read from the widget.
+          widgets.forEach((widget, i) => { widget.exportValue = options[i]; });
+        }
+
         const formField: FormField = {
           name: field.getName(),
           label: getFieldLabel(field),
           type,
           value: getFieldValue(field),
-          options: getFieldOptions(field),
+          options,
           displayOptions: getFieldDisplayOptions(field),
           required: isFieldRequired(field),
           readOnly: isFieldReadOnly(field),

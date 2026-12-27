@@ -28,18 +28,49 @@ import React, {
   useRef,
   useState,
   useSyncExternalStore,
-} from 'react';
-import { useDebouncedCallback } from '@mantine/hooks';
-import type { FormField, FormFillState, WidgetCoordinates } from '@app/tools/formFill/types';
-import type { IFormDataProvider } from '@app/tools/formFill/providers/types';
-import { PdfLibFormProvider, fetchSignatureFieldsWithAppearances } from '@app/tools/formFill/providers/PdfLibFormProvider';
-import { PdfBoxFormProvider } from '@app/tools/formFill/providers/PdfBoxFormProvider';
+} from "react";
+import { useDebouncedCallback } from "@mantine/hooks";
+import { isAxiosError } from "axios";
+import { applyStagedGeometry } from "@app/tools/formFill/formCoordinateUtils";
+import type {
+  FormField,
+  FormFillState,
+  WidgetCoordinates,
+  FormMode,
+  CreatableFieldType,
+  NewFieldDefinition,
+  ModifyFieldDefinition,
+  SkippedFieldEdit,
+} from "@app/tools/formFill/types";
+import { pendingIdFrom } from "@app/tools/formFill/pendingSelection";
+import type { IFormDataProvider } from "@app/tools/formFill/providers/types";
+import { PdfBoxFormProvider } from "@app/tools/formFill/providers/PdfBoxFormProvider";
+import {
+  PdfLibFormProvider,
+  fetchSignatureFieldsWithAppearances,
+} from "@app/tools/formFill/providers/PdfLibFormProvider";
+import { applyFieldEdits } from "@app/tools/formFill/formApi";
+import { mergeSignatureAppearances } from "@app/tools/formFill/formFieldMerge";
+
+/** Marks a skip report as belonging to whichever document the commit just produced. */
+const PENDING_SKIP_REPORT = "__pending__";
+
+/** A field queued for creation, with a client-side id for list keys. */
+export interface PendingField extends NewFieldDefinition {
+  id: string;
+}
 
 // ---------------------------------------------------------------------------
 // FormValuesStore — external store for field values (outside React state)
 // ---------------------------------------------------------------------------
 
 type Listener = () => void;
+
+interface StagedEdits {
+  pending: PendingField[];
+  modified: Record<string, ModifyFieldDefinition>;
+  deleted: string[];
+}
 
 /**
  * External store that holds form values outside of React state.
@@ -65,12 +96,12 @@ class FormValuesStore {
   }
 
   getValue(fieldName: string): string {
-    return this._values[fieldName] ?? '';
+    return this._values[fieldName] ?? "";
   }
 
   setValue(fieldName: string, value: string): void {
     if (this._values[fieldName] === value) return;
-    this._values[fieldName] = value;
+    this._values = { ...this._values, [fieldName]: value };
     this._version++;
     this._fieldListeners.get(fieldName)?.forEach((l) => l());
     this._globalListeners.forEach((l) => l());
@@ -111,15 +142,15 @@ class FormValuesStore {
 // ---------------------------------------------------------------------------
 
 type Action =
-  | { type: 'FETCH_START' }
-  | { type: 'FETCH_SUCCESS'; fields: FormField[] }
-  | { type: 'FETCH_ERROR'; error: string }
-  | { type: 'MARK_DIRTY' }
-  | { type: 'SET_ACTIVE_FIELD'; fieldName: string | null }
-  | { type: 'SET_VALIDATION_ERRORS'; errors: Record<string, string> }
-  | { type: 'CLEAR_VALIDATION_ERROR'; fieldName: string }
-  | { type: 'MARK_CLEAN' }
-  | { type: 'RESET' };
+  | { type: "FETCH_START" }
+  | { type: "FETCH_SUCCESS"; fields: FormField[] }
+  | { type: "FETCH_ERROR"; error: string }
+  | { type: "MARK_DIRTY" }
+  | { type: "SET_ACTIVE_FIELD"; fieldName: string | null }
+  | { type: "SET_VALIDATION_ERRORS"; errors: Record<string, string> }
+  | { type: "CLEAR_VALIDATION_ERROR"; fieldName: string }
+  | { type: "MARK_CLEAN" }
+  | { type: "RESET" };
 
 const initialState: FormFillState = {
   fields: [],
@@ -133,9 +164,9 @@ const initialState: FormFillState = {
 
 function reducer(state: FormFillState, action: Action): FormFillState {
   switch (action.type) {
-    case 'FETCH_START':
+    case "FETCH_START":
       return { ...state, loading: true, error: null };
-    case 'FETCH_SUCCESS': {
+    case "FETCH_SUCCESS": {
       return {
         ...state,
         fields: action.fields,
@@ -145,27 +176,46 @@ function reducer(state: FormFillState, action: Action): FormFillState {
         isDirty: false,
       };
     }
-    case 'FETCH_ERROR':
+    case "FETCH_ERROR":
       return { ...state, loading: false, error: action.error };
-    case 'MARK_DIRTY':
+    case "MARK_DIRTY":
       if (state.isDirty) return state; // avoid unnecessary re-render
       return { ...state, isDirty: true };
-    case 'SET_ACTIVE_FIELD':
+    case "SET_ACTIVE_FIELD":
       return { ...state, activeFieldName: action.fieldName };
-    case 'SET_VALIDATION_ERRORS':
-      return { ...state, validationErrors: action.errors };
-    case 'CLEAR_VALIDATION_ERROR': {
+    case "SET_VALIDATION_ERRORS": {
+      // The debounce mints a fresh identical map ~3x/s while typing; without this every
+      // keystroke re-renders every consumer and every mounted page overlay.
+      const prev = state.validationErrors;
+      const next = action.errors;
+      const keys = Object.keys(next);
+      if (
+        keys.length === Object.keys(prev).length &&
+        keys.every((k) => prev[k] === next[k])
+      ) {
+        return state;
+      }
+      return { ...state, validationErrors: next };
+    }
+    case "CLEAR_VALIDATION_ERROR": {
       if (!state.validationErrors[action.fieldName]) return state;
       const { [action.fieldName]: _, ...rest } = state.validationErrors;
       return { ...state, validationErrors: rest };
     }
-    case 'MARK_CLEAN':
+    case "MARK_CLEAN":
       return { ...state, isDirty: false };
-    case 'RESET':
+    case "RESET":
       return initialState;
     default:
       return state;
   }
+}
+
+/** What the leave warning needs from the open form panel. */
+export interface DraftHandlers {
+  /** Resolves to false when the draft could not be saved. */
+  save: () => Promise<boolean>;
+  discard: () => void;
 }
 
 export interface FormFillContextValue {
@@ -177,10 +227,7 @@ export interface FormFillContextValue {
   /** Set the currently focused field */
   setActiveField: (fieldName: string | null) => void;
   /** Submit filled form and return the filled PDF blob */
-  submitForm: (
-    file: File | Blob,
-    flatten?: boolean
-  ) => Promise<Blob>;
+  submitForm: (file: File | Blob, flatten?: boolean) => Promise<Blob>;
   /** Get field by name */
   getField: (fieldName: string) => FormField | undefined;
   /** Get fields for a specific page index */
@@ -193,6 +240,8 @@ export interface FormFillContextValue {
   reset: () => void;
   /** Pre-computed map of page index to fields for performance */
   fieldsByPage: Map<number, FormField[]>;
+  /** fieldsByPage with staged moves, resizes, retypes and deletions already applied. */
+  effectiveFieldsByPage: Map<number, FormField[]>;
   /** Name of the currently active provider ('pdf-lib' | 'pdfbox') */
   activeProviderName: string;
   /**
@@ -200,9 +249,79 @@ export interface FormFillContextValue {
    * Use 'pdflib' for frontend-only pdf-lib, 'pdfbox' for backend PDFBox.
    * Resets form state when switching providers.
    */
-  setProviderMode: (mode: 'pdflib' | 'pdfbox') => void;
+  setProviderMode: (mode: "pdflib" | "pdfbox") => void;
   /** The file ID that the current form fields belong to (null if no fields loaded) */
   forFileId: string | null;
+
+  // --- Structural editing (create / modify modes) ---
+
+  /** Current tool mode. */
+  mode: FormMode;
+  /** Switching Create/Modify keeps their shared design draft. */
+  setMode: (mode: FormMode) => void;
+
+  // --- Create mode ---
+  /** Field type currently armed for placement (null = not placing). */
+  creationType: CreatableFieldType | null;
+  /** Steps back one staged edit; false when there was nothing left to undo. */
+  undo: () => boolean;
+  canUndo: boolean;
+  /** True while the user holds Preview, which hides the editing chrome. */
+  previewing: boolean;
+  setPreviewing: (previewing: boolean) => void;
+  setCreationType: (type: CreatableFieldType | null) => void;
+  /** Fields drawn but not yet committed to the PDF. */
+  pendingFields: PendingField[];
+  /** Queue a new field (id + default name auto-assigned). Returns the new id. */
+  addPendingField: (
+    field: Omit<NewFieldDefinition, "name"> & { name?: string },
+  ) => string;
+  updatePendingField: (id: string, patch: Partial<NewFieldDefinition>) => void;
+  removePendingField: (id: string) => void;
+  clearPendingFields: () => void;
+  /** Applies the shared design draft and clears it only after persistence succeeds. */
+  commitDesign: (
+    file: File | Blob,
+    apply: (blob: Blob) => Promise<void>,
+  ) => Promise<void>;
+  discardDesign: () => void;
+  discardValues: () => void;
+  saving: boolean;
+  setSaving: (saving: boolean) => void;
+
+  // --- Modify mode ---
+  /** Field currently selected for editing in modify mode. */
+  selectedFieldName: string | null;
+  setSelectedField: (name: string | null) => void;
+  /** Staged (uncommitted) property/geometry changes, keyed by original field name. */
+  modifiedFields: Record<string, ModifyFieldDefinition>;
+  /** Merge a partial change for a field into the staged set. */
+  stageModification: (
+    targetName: string,
+    patch: Partial<ModifyFieldDefinition>,
+  ) => void;
+  /** Discard staged changes for a single field. */
+  clearModification: (targetName: string) => void;
+  /** Field names marked for deletion. */
+  deletedFieldNames: string[];
+  /** Toggle a field's deletion mark. */
+  toggleFieldDeleted: (name: string) => void;
+  /** Discard all staged modifications and deletions. */
+  clearModifications: () => void;
+
+  /** True when create or modify mode has uncommitted work. */
+  hasUncommittedChanges: boolean;
+
+  /** Edits the last commit asked for but the document could not take. */
+  skippedEdits: SkippedFieldEdit[];
+  /** May exceed skippedEdits.length when the report was truncated. */
+  skippedTotal: number;
+  clearSkippedEdits: () => void;
+
+  /** True while a field is being dragged, so Escape handlers elsewhere stand down. */
+  dragActiveRef: React.MutableRefObject<boolean>;
+  /** Set by the form panel so the viewer's leave warning can save or discard its draft. */
+  draftHandlersRef: React.MutableRefObject<DraftHandlers | null>;
 }
 
 const FormFillContext = createContext<FormFillContextValue | null>(null);
@@ -216,7 +335,7 @@ const FormValuesStoreContext = createContext<FormValuesStore | null>(null);
 export const useFormFill = (): FormFillContextValue => {
   const ctx = useContext(FormFillContext);
   if (!ctx) {
-    throw new Error('useFormFill must be used within a FormFillProvider');
+    throw new Error("useFormFill must be used within a FormFillProvider");
   }
   return ctx;
 };
@@ -230,16 +349,16 @@ export const useFormFill = (): FormFillContextValue => {
 export function useFieldValue(fieldName: string): string {
   const store = useContext(FormValuesStoreContext);
   if (!store) {
-    throw new Error('useFieldValue must be used within a FormFillProvider');
+    throw new Error("useFieldValue must be used within a FormFillProvider");
   }
 
   const subscribe = useCallback(
     (cb: () => void) => store.subscribeField(fieldName, cb),
-    [store, fieldName]
+    [store, fieldName],
   );
   const getSnapshot = useCallback(
     () => store.getValue(fieldName),
-    [store, fieldName]
+    [store, fieldName],
   );
 
   return useSyncExternalStore(subscribe, getSnapshot);
@@ -252,17 +371,14 @@ export function useFieldValue(fieldName: string): string {
 export function useAllFormValues(): Record<string, string> {
   const store = useContext(FormValuesStoreContext);
   if (!store) {
-    throw new Error('useAllFormValues must be used within a FormFillProvider');
+    throw new Error("useAllFormValues must be used within a FormFillProvider");
   }
 
   const subscribe = useCallback(
     (cb: () => void) => store.subscribeGlobal(cb),
-    [store]
+    [store],
   );
-  const getSnapshot = useCallback(
-    () => store.values,
-    [store]
-  );
+  const getSnapshot = useCallback(() => store.values, [store]);
 
   return useSyncExternalStore(subscribe, getSnapshot);
 }
@@ -279,11 +395,15 @@ export function FormFillProvider({
   /** Override the initial provider. If not given, defaults to pdf-lib. */
   provider?: IFormDataProvider;
 }) {
-  const initialMode = providerProp?.name === 'pdfbox' ? 'pdfbox' : 'pdflib';
-  const [providerMode, setProviderModeState] = useState<'pdflib' | 'pdfbox'>(initialMode);
-  const providerModeRef = useRef(initialMode as 'pdflib' | 'pdfbox');
+  const initialMode = providerProp?.name === "pdfbox" ? "pdfbox" : "pdflib";
+  const [providerMode, setProviderModeState] = useState<"pdflib" | "pdfbox">(
+    initialMode,
+  );
+  const providerModeRef = useRef(initialMode);
   providerModeRef.current = providerMode;
-  const provider = providerProp ?? (providerMode === 'pdfbox' ? pdfBoxProvider : pdfLibProvider);
+  const provider =
+    providerProp ??
+    (providerMode === "pdfbox" ? pdfBoxProvider : pdfLibProvider);
   const providerRef = useRef(provider);
   providerRef.current = provider;
 
@@ -303,74 +423,231 @@ export function FormFillProvider({
   // This prevents full context re-renders on every keystroke.
   const [valuesStore] = useState(() => new FormValuesStore());
 
-  const fetchFields = useCallback(async (file: File | Blob, fileId?: string) => {
-    // Increment version so any in-flight fetch for a previous file is discarded.
-    // NOTE: setProviderMode() also increments fetchVersionRef to invalidate
-    // in-flight fetches when switching providers. This is intentional — the
-    // fetch started here captures the NEW version, so stale results are
-    // correctly discarded.
-    const version = ++fetchVersionRef.current;
+  // --- Structural editing state (create / modify modes) ---
+  const [mode, setModeState] = useState<FormMode>("fill");
+  const [creationType, setCreationType] = useState<CreatableFieldType | null>(
+    null,
+  );
+  const [pendingFields, setPendingFields] = useState<PendingField[]>([]);
+  const [previewing, setPreviewing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const committingDesignRef = useRef(false);
 
-    // Immediately clear previous state so FormFieldOverlay's stale-file guards
-    // prevent rendering fields from a previous document during the fetch.
-    forFileIdRef.current = null;
-    setForFileId(null);
-    valuesStore.reset({});
-    dispatch({ type: 'RESET' });
-    dispatch({ type: 'FETCH_START' });
-    try {
-      let fields = await providerRef.current.fetchFields(file);
-      // If another fetch or reset happened while we were waiting, discard this result
-      if (fetchVersionRef.current !== version) {
-        console.log('[FormFill] Discarding stale fetch result (version mismatch)');
-        return;
+  // Undo covers the staged edits, which is what the user has been doing here; the applied
+  // document keeps its own version history elsewhere.
+  const undoStackRef = useRef<StagedEdits[]>([]);
+  const [canUndo, setCanUndo] = useState(false);
+  const liveEditsRef = useRef<StagedEdits>({
+    pending: [],
+    modified: {},
+    deleted: [],
+  });
+
+  const rememberForUndo = useCallback(() => {
+    const live = liveEditsRef.current;
+    undoStackRef.current.push({
+      pending: [...live.pending],
+      modified: { ...live.modified },
+      deleted: [...live.deleted],
+    });
+    // A long session should not grow without bound.
+    if (undoStackRef.current.length > 50) undoStackRef.current.shift();
+    setCanUndo(true);
+  }, []);
+
+  const undo = useCallback(() => {
+    const previous = undoStackRef.current.pop();
+    setCanUndo(undoStackRef.current.length > 0);
+    if (!previous) return false;
+    setPendingFields(previous.pending);
+    setModifiedFields(previous.modified);
+    setDeletedFieldNames(previous.deleted);
+    // A selection pointing at a field the undo removed would swallow the next click.
+    setSelectedField((current) => {
+      const id = pendingIdFrom(current);
+      if (!id) return current;
+      return previous.pending.some((f) => f.id === id) ? current : null;
+    });
+    return true;
+  }, []);
+  const [selectedFieldName, setSelectedField] = useState<string | null>(null);
+  const [modifiedFields, setModifiedFields] = useState<
+    Record<string, ModifyFieldDefinition>
+  >({});
+  const [deletedFieldNames, setDeletedFieldNames] = useState<string[]>([]);
+
+  liveEditsRef.current = {
+    pending: pendingFields,
+    modified: modifiedFields,
+    deleted: deletedFieldNames,
+  };
+
+  const [skippedEdits, setSkippedEdits] = useState<SkippedFieldEdit[]>([]);
+  const [skippedTotal, setSkippedTotal] = useState(0);
+  const clearSkippedEdits = useCallback(() => {
+    setSkippedEdits([]);
+    setSkippedTotal(0);
+    skipReportFileIdRef.current = null;
+  }, []);
+  /** Which file the staged edits belong to, so they cannot be committed onto another. */
+  const editedFileIdRef = useRef<string | null>(null);
+  /** Survives an in-flight fetch, unlike forFileIdRef, so staged edits can be stamped. */
+  const lastKnownFileIdRef = useRef<string | null>(null);
+  /** The file the current skip report describes, so it cannot outlive that document. */
+  const skipReportFileIdRef = useRef<string | null>(null);
+  /** Save and discard for the open draft; set by the form panel, used by the leave warning. */
+  const draftHandlersRef = useRef<DraftHandlers | null>(null);
+  /** Set by the edit overlay so other Escape handlers do not steal a drag's cancel. */
+  const dragActiveRef = useRef(false);
+  // Monotonic counter for client-side pending-field ids and default names.
+  const pendingCounterRef = useRef(0);
+
+  // What the user typed, carried across the re-fetch that opening the form tool triggers.
+  const retainedValuesRef = useRef<{
+    fileId: string | null;
+    values: Record<string, string>;
+  } | null>(null);
+
+  const clearEditingState = useCallback(() => {
+    undoStackRef.current = [];
+    setCanUndo(false);
+    setCreationType(null);
+    setPendingFields([]);
+    setSelectedField(null);
+    setModifiedFields({});
+    setDeletedFieldNames([]);
+    editedFileIdRef.current = null;
+    setSkippedEdits([]);
+    setSkippedTotal(0);
+  }, []);
+
+  const fetchFields = useCallback(
+    async (file: File | Blob, fileId?: string) => {
+      // Increment version so any in-flight fetch for a previous file is discarded.
+      // NOTE: setProviderMode() also increments fetchVersionRef to invalidate
+      // in-flight fetches when switching providers. This is intentional — the
+      // fetch started here captures the NEW version, so stale results are
+      // correctly discarded.
+      const version = ++fetchVersionRef.current;
+
+      // Staged edits reference the previous document's fields; committing them against a
+      // different file would edit the wrong PDF. Checked here, before any await, because
+      // forFileIdRef is null for the whole fetch and the success path may never run.
+      if (
+        !committingDesignRef.current &&
+        editedFileIdRef.current != null &&
+        (fileId ?? null) !== editedFileIdRef.current
+      ) {
+        clearEditingState();
+      }
+      // A commit produces a new file id, so the first fetch after one adopts the report;
+      // any later switch to a different document clears it.
+      if (skipReportFileIdRef.current === PENDING_SKIP_REPORT) {
+        skipReportFileIdRef.current = fileId ?? null;
+      } else if (
+        skipReportFileIdRef.current != null &&
+        (fileId ?? null) !== skipReportFileIdRef.current
+      ) {
+        skipReportFileIdRef.current = null;
+        setSkippedEdits([]);
+        setSkippedTotal(0);
       }
 
-      // When the pdfbox provider is active the backend doesn't return signature fields
-      // (they're not fillable). Fetch them via pdflib so their appearances still render.
-      if (providerModeRef.current === 'pdfbox') {
-        try {
-          const sigFields = await fetchSignatureFieldsWithAppearances(file);
-          if (fetchVersionRef.current !== version) return; // stale check after async
-          if (sigFields.length > 0) {
-            fields = [...fields, ...sigFields];
-          }
-        } catch (e) {
-          console.warn('[FormFill] Failed to extract signature appearances for pdfbox mode:', e);
+      // Same document reloading means the typed values are still the user's; a different one
+      // means they belong to a document that is no longer open.
+      const sameDocument = (fileId ?? null) === lastKnownFileIdRef.current;
+      const carried =
+        retainedValuesRef.current?.fileId === (fileId ?? null)
+          ? retainedValuesRef.current.values
+          : sameDocument
+            ? { ...valuesStore.values }
+            : {};
+      retainedValuesRef.current = null;
+
+      lastKnownFileIdRef.current = fileId ?? null;
+      // Immediately clear previous state so FormFieldOverlay's stale-file guards
+      // prevent rendering fields from a previous document during the fetch.
+      forFileIdRef.current = null;
+      setForFileId(null);
+      valuesStore.reset({});
+      dispatch({ type: "RESET" });
+      // Deliberately keeps create/modify state: the viewer re-fetches on provider
+      // switch and file load, which must not wipe in-progress edits.
+      dispatch({ type: "FETCH_START" });
+      try {
+        let fields = await providerRef.current.fetchFields(file);
+        // If another fetch or reset happened while we were waiting, discard this result
+        if (fetchVersionRef.current !== version) {
+          console.debug(
+            "[FormFill] Discarding stale fetch result (version mismatch)",
+          );
+          return;
         }
-      }
 
-      // Initialise values in the external store
-      const values: Record<string, string> = {};
-      for (const field of fields) {
-        values[field.name] = field.value ?? '';
+        // pdfbox returns signature fields without a rendered appearance; merge the
+        // pdf-lib ones by name, since appending would list a signature twice.
+        if (
+          providerModeRef.current === "pdfbox" &&
+          fields.some((field) => field.type === "signature")
+        ) {
+          try {
+            const sigFields = await fetchSignatureFieldsWithAppearances(file);
+            if (fetchVersionRef.current !== version) return; // stale check after async
+            fields = mergeSignatureAppearances(fields, sigFields);
+          } catch (e) {
+            console.warn(
+              "[FormFill] Failed to extract signature appearances for pdfbox mode:",
+              e,
+            );
+          }
+        }
+
+        // Initialise values in the external store
+        const values: Record<string, string> = {};
+        let edited = false;
+        for (const field of fields) {
+          const stored = field.value ?? "";
+          values[field.name] = carried[field.name] ?? stored;
+          edited = edited || values[field.name] !== stored;
+        }
+        valuesStore.reset(values);
+        forFileIdRef.current = fileId ?? null;
+        setForFileId(fileId ?? null);
+        dispatch({ type: "FETCH_SUCCESS", fields });
+        // After FETCH_SUCCESS, which clears the flag; and only when a value genuinely differs,
+        // or the unsaved-changes prompt cries wolf on every navigation.
+        if (edited) {
+          dispatch({ type: "MARK_DIRTY" });
+        }
+      } catch (err) {
+        if (fetchVersionRef.current !== version) return; // stale
+        const msg =
+          (isAxiosError<{ message?: string }>(err)
+            ? err.response?.data?.message
+            : undefined) ||
+          (err instanceof Error ? err.message : undefined) ||
+          "Failed to fetch form fields";
+        dispatch({ type: "FETCH_ERROR", error: msg });
       }
-      valuesStore.reset(values);
-      forFileIdRef.current = fileId ?? null;
-      setForFileId(fileId ?? null);
-      dispatch({ type: 'FETCH_SUCCESS', fields });
-    } catch (err: any) {
-      if (fetchVersionRef.current !== version) return; // stale
-      const msg =
-        err?.response?.data?.message ||
-        err?.message ||
-        'Failed to fetch form fields';
-      dispatch({ type: 'FETCH_ERROR', error: msg });
-    }
-  }, [valuesStore]);
+    },
+    [valuesStore, clearEditingState],
+  );
 
   const validateFieldDebounced = useDebouncedCallback((fieldName: string) => {
     const field = fieldsRef.current.find((f) => f.name === fieldName);
     if (!field || !field.required) return;
 
     const val = valuesStore.getValue(fieldName);
-    if (!val || val.trim() === '' || val === 'Off') {
+    if (!val || val.trim() === "" || val === "Off") {
       dispatch({
-        type: 'SET_VALIDATION_ERRORS',
-        errors: { ...state.validationErrors, [fieldName]: `${field.label} is required` },
+        type: "SET_VALIDATION_ERRORS",
+        errors: {
+          ...state.validationErrors,
+          [fieldName]: `${field.label} is required`,
+        },
       });
     } else {
-      dispatch({ type: 'CLEAR_VALIDATION_ERROR', fieldName });
+      dispatch({ type: "CLEAR_VALIDATION_ERROR", fieldName });
     }
   }, 300);
 
@@ -378,11 +655,11 @@ export function FormFillProvider({
     const errors: Record<string, string> = {};
     for (const field of fieldsRef.current) {
       const val = valuesStore.getValue(field.name);
-      if (field.required && (!val || val.trim() === '' || val === 'Off')) {
+      if (field.required && (!val || val.trim() === "" || val === "Off")) {
         errors[field.name] = `${field.label} is required`;
       }
     }
-    dispatch({ type: 'SET_VALIDATION_ERRORS', errors });
+    dispatch({ type: "SET_VALIDATION_ERRORS", errors });
     return Object.keys(errors).length === 0;
   }, [valuesStore]);
 
@@ -391,67 +668,71 @@ export function FormFillProvider({
       // Update external store (triggers per-field subscribers only)
       valuesStore.setValue(fieldName, value);
       // Mark form as dirty in React state (only triggers re-render once)
-      dispatch({ type: 'MARK_DIRTY' });
+      dispatch({ type: "MARK_DIRTY" });
       validateFieldDebounced(fieldName);
     },
-    [valuesStore, validateFieldDebounced]
+    [valuesStore, validateFieldDebounced],
   );
 
-  const setActiveField = useCallback(
-    (fieldName: string | null) => {
-      dispatch({ type: 'SET_ACTIVE_FIELD', fieldName });
-    },
-    []
-  );
+  const setActiveField = useCallback((fieldName: string | null) => {
+    dispatch({ type: "SET_ACTIVE_FIELD", fieldName });
+  }, []);
 
   const submitForm = useCallback(
     async (file: File | Blob, flatten = false) => {
-      const blob = await providerRef.current.fillForm(file, valuesStore.values, flatten);
-      dispatch({ type: 'MARK_CLEAN' });
+      const blob = await providerRef.current.fillForm(
+        file,
+        valuesStore.values,
+        flatten,
+      );
       return blob;
     },
-    [valuesStore]
+    [valuesStore],
   );
 
   const setProviderMode = useCallback(
-    (mode: 'pdflib' | 'pdfbox') => {
+    (mode: "pdflib" | "pdfbox") => {
       // Use the ref to check the current mode synchronously — avoids
       // relying on stale closure state and allows the early return.
       if (providerModeRef.current === mode) return;
 
       // provider (pdfbox vs pdflib).
-      const newProvider = mode === 'pdfbox' ? pdfBoxProvider : pdfLibProvider;
+      const newProvider = mode === "pdfbox" ? pdfBoxProvider : pdfLibProvider;
       providerRef.current = newProvider;
       providerModeRef.current = mode;
 
       fetchVersionRef.current++;
       forFileIdRef.current = null;
       setForFileId(null);
+      // The viewer re-fetches straight after this, and that fetch is where they are restored.
+      retainedValuesRef.current = {
+        fileId: lastKnownFileIdRef.current,
+        values: { ...valuesStore.values },
+      };
       valuesStore.reset({});
-      dispatch({ type: 'RESET' });
+      dispatch({ type: "RESET" });
 
       setProviderModeState(mode);
     },
-    [valuesStore]
+    [valuesStore],
   );
 
   const getField = useCallback(
-    (fieldName: string) =>
-      fieldsRef.current.find((f) => f.name === fieldName),
-    []
+    (fieldName: string) => fieldsRef.current.find((f) => f.name === fieldName),
+    [],
   );
 
   const getFieldsForPage = useCallback(
     (pageIndex: number) =>
       fieldsRef.current.filter((f) =>
-        f.widgets?.some((w: WidgetCoordinates) => w.pageIndex === pageIndex)
+        f.widgets?.some((w: WidgetCoordinates) => w.pageIndex === pageIndex),
       ),
-    []
+    [],
   );
 
   const getValue = useCallback(
     (fieldName: string) => valuesStore.getValue(fieldName),
-    [valuesStore]
+    [valuesStore],
   );
 
   const reset = useCallback(() => {
@@ -460,8 +741,159 @@ export function FormFillProvider({
     forFileIdRef.current = null;
     setForFileId(null);
     valuesStore.reset({});
-    dispatch({ type: 'RESET' });
+    dispatch({ type: "RESET" });
+    clearEditingState();
+  }, [valuesStore, clearEditingState]);
+
+  const discardValues = useCallback(() => {
+    valuesStore.reset(
+      Object.fromEntries(
+        fieldsRef.current.map((field) => [field.name, field.value ?? ""]),
+      ),
+    );
+    dispatch({ type: "MARK_CLEAN" });
+    dispatch({ type: "SET_VALIDATION_ERRORS", errors: {} });
   }, [valuesStore]);
+
+  const setMode = useCallback((next: FormMode) => {
+    setCreationType(null);
+    setPreviewing(false);
+    setSelectedField(null);
+    setModeState(next);
+  }, []);
+
+  // --- Create mode ---
+  const addPendingField = useCallback(
+    (field: Omit<NewFieldDefinition, "name"> & { name?: string }): string => {
+      rememberForUndo();
+      editedFileIdRef.current = lastKnownFileIdRef.current;
+      const seq = ++pendingCounterRef.current;
+      const id = `pending-${seq}`;
+      // Friendly, readable default names that match how the viewer labels
+      // fields, instead of cryptic "Field_5".
+      const TYPE_DEFAULT_NAME: Record<string, string> = {
+        text: "Text field",
+        checkbox: "Checkbox",
+        combobox: "Dropdown",
+        listbox: "List",
+        radio: "Radio group",
+        button: "Button",
+        signature: "Signature",
+      };
+      const defaultName =
+        field.name?.trim() ||
+        `${TYPE_DEFAULT_NAME[field.type] ?? "Field"} ${seq}`;
+      // Choice/radio fields are useless without options, so seed defaults.
+      const needsOptions =
+        field.type === "combobox" ||
+        field.type === "listbox" ||
+        field.type === "radio";
+      const options =
+        field.options ?? (needsOptions ? ["Option 1", "Option 2"] : undefined);
+      setPendingFields((prev) => [
+        ...prev,
+        { ...field, name: defaultName, options, id },
+      ]);
+      return id;
+    },
+    [],
+  );
+
+  const updatePendingField = useCallback(
+    (id: string, patch: Partial<NewFieldDefinition>) => {
+      rememberForUndo();
+      setPendingFields((prev) =>
+        prev.map((f) => (f.id === id ? { ...f, ...patch } : f)),
+      );
+    },
+    [],
+  );
+
+  const removePendingField = useCallback(
+    (id: string) => {
+      rememberForUndo();
+      setPendingFields((prev) => prev.filter((f) => f.id !== id));
+    },
+    [rememberForUndo],
+  );
+
+  const clearPendingFields = useCallback(() => {
+    setPendingFields([]);
+    setCreationType(null);
+  }, []);
+
+  // --- Modify mode ---
+  const stageModification = useCallback(
+    (targetName: string, patch: Partial<ModifyFieldDefinition>) => {
+      rememberForUndo();
+      editedFileIdRef.current = lastKnownFileIdRef.current;
+      setModifiedFields((prev) => ({
+        ...prev,
+        [targetName]: { ...prev[targetName], targetName, ...patch },
+      }));
+    },
+    [],
+  );
+
+  const clearModification = useCallback((targetName: string) => {
+    setModifiedFields((prev) => {
+      if (!(targetName in prev)) return prev;
+      const { [targetName]: _removed, ...rest } = prev;
+      return rest;
+    });
+  }, []);
+
+  const toggleFieldDeleted = useCallback((name: string) => {
+    rememberForUndo();
+    editedFileIdRef.current = lastKnownFileIdRef.current;
+    setDeletedFieldNames((prev) =>
+      prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name],
+    );
+  }, []);
+
+  const clearModifications = useCallback(() => {
+    setModifiedFields({});
+    setDeletedFieldNames([]);
+    setSelectedField(null);
+  }, []);
+
+  const commitDesign = useCallback(
+    async (
+      file: File | Blob,
+      apply: (blob: Blob) => Promise<void>,
+    ): Promise<void> => {
+      const sourceFileId = lastKnownFileIdRef.current;
+      committingDesignRef.current = true;
+      try {
+        const result = await applyFieldEdits(file, {
+          add: pendingFields.map(({ id: _id, ...definition }) => definition),
+          modify: Object.values(modifiedFields).filter(
+            (edit) => !deletedFieldNames.includes(edit.targetName),
+          ),
+          delete: deletedFieldNames,
+        });
+        await apply(result.blob);
+        clearEditingState();
+        setSkippedEdits(result.skipped);
+        setSkippedTotal(result.skippedTotal);
+        skipReportFileIdRef.current =
+          forFileIdRef.current ?? PENDING_SKIP_REPORT;
+      } catch (error) {
+        // A replacement fetch starts only after persistence. Reapplying its draft would
+        // duplicate fields if storage succeeded but the viewer could not open the PDF.
+        if (lastKnownFileIdRef.current !== sourceFileId) clearEditingState();
+        throw error;
+      } finally {
+        committingDesignRef.current = false;
+      }
+    },
+    [pendingFields, modifiedFields, deletedFieldNames, clearEditingState],
+  );
+
+  const hasUncommittedChanges =
+    pendingFields.length > 0 ||
+    Object.keys(modifiedFields).length > 0 ||
+    deletedFieldNames.length > 0;
 
   const fieldsByPage = useMemo(() => {
     const map = new Map<number, FormField[]>();
@@ -472,6 +904,24 @@ export function FormFillProvider({
     }
     return map;
   }, [state.fields]);
+
+  /**
+   * The fields as they would look once the staged edits are applied. Drawing from this keeps one
+   * visual per field that follows a drag, instead of a stale copy left at the old coordinates.
+   */
+  const effectiveFieldsByPage = useMemo(() => {
+    const map = new Map<number, FormField[]>();
+    const deleted = new Set(deletedFieldNames);
+    for (const field of state.fields) {
+      if (deleted.has(field.name)) continue;
+      const staged = modifiedFields[field.name];
+      const effective = staged ? applyStagedGeometry(field, staged) : field;
+      const pageIdx = effective.widgets?.[0]?.pageIndex ?? 0;
+      if (!map.has(pageIdx)) map.set(pageIdx, []);
+      map.get(pageIdx)!.push(effective);
+    }
+    return map;
+  }, [state.fields, modifiedFields, deletedFieldNames]);
 
   // Context value — does NOT depend on values, so keystrokes don't
   // trigger re-renders of all context consumers.
@@ -488,9 +938,43 @@ export function FormFillProvider({
       validateForm,
       reset,
       fieldsByPage,
+      effectiveFieldsByPage,
       activeProviderName: providerRef.current.name,
       setProviderMode,
       forFileId,
+      // editing
+      mode,
+      setMode,
+      creationType,
+      previewing,
+      setPreviewing,
+      undo,
+      canUndo,
+      setCreationType,
+      pendingFields,
+      addPendingField,
+      updatePendingField,
+      removePendingField,
+      clearPendingFields,
+      commitDesign,
+      discardDesign: clearEditingState,
+      discardValues,
+      saving,
+      setSaving,
+      selectedFieldName,
+      setSelectedField,
+      modifiedFields,
+      stageModification,
+      clearModification,
+      deletedFieldNames,
+      toggleFieldDeleted,
+      clearModifications,
+      hasUncommittedChanges,
+      skippedEdits,
+      skippedTotal,
+      clearSkippedEdits,
+      dragActiveRef,
+      draftHandlersRef,
     }),
     [
       state,
@@ -504,10 +988,40 @@ export function FormFillProvider({
       validateForm,
       reset,
       fieldsByPage,
+      effectiveFieldsByPage,
       providerMode,
       setProviderMode,
       forFileId,
-    ]
+      mode,
+      setMode,
+      creationType,
+      previewing,
+      setPreviewing,
+      undo,
+      canUndo,
+      pendingFields,
+      addPendingField,
+      updatePendingField,
+      removePendingField,
+      clearPendingFields,
+      commitDesign,
+      clearEditingState,
+      discardValues,
+      saving,
+      selectedFieldName,
+      modifiedFields,
+      stageModification,
+      clearModification,
+      deletedFieldNames,
+      toggleFieldDeleted,
+      clearModifications,
+      hasUncommittedChanges,
+      skippedEdits,
+      skippedTotal,
+      clearSkippedEdits,
+      dragActiveRef,
+      draftHandlersRef,
+    ],
   );
 
   return (
@@ -520,3 +1034,26 @@ export function FormFillProvider({
 }
 
 export default FormFillContext;
+
+/**
+ * Fields whose PDF-baked visuals (button and signature appearance bitmaps) no longer match the
+ * staged state. Those layers render from the un-edited file, so they must be hidden while editing
+ * or they leave a ghost at the original rect.
+ */
+export function useStaleBakedFieldNames(): Set<string> {
+  // Read the context directly: the viewer's appearance overlays render outside the form tool
+  // (and in isolation in Storybook), where there is no provider and nothing is staged.
+  const ctx = useContext(FormFillContext);
+  const mode = ctx?.mode ?? "fill";
+  const modifiedFields = ctx?.modifiedFields;
+  const deletedFieldNames = ctx?.deletedFieldNames;
+  return useMemo(() => {
+    if (mode === "fill" || !modifiedFields || !deletedFieldNames) {
+      return new Set<string>();
+    }
+    return new Set<string>([
+      ...Object.keys(modifiedFields),
+      ...deletedFieldNames,
+    ]);
+  }, [mode, modifiedFields, deletedFieldNames]);
+}

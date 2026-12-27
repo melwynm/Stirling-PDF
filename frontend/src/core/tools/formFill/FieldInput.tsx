@@ -61,8 +61,11 @@ function FieldInputInner({
       );
 
     case 'checkbox': {
-      const isChecked = !!value && value !== 'Off';
-      const onValue = (field.widgets && field.widgets[0]?.exportValue) || 'Yes';
+      const exportValue = field.widgets?.[0]?.exportValue;
+      const isChecked = exportValue
+        ? value === exportValue || value === 'Yes'
+        : !!value && value !== 'Off';
+      const onValue = exportValue || 'Yes';
       return (
         <Checkbox
           size="xs"
