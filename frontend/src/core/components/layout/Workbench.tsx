@@ -191,8 +191,8 @@ export default function Workbench() {
       data-tour="workbench"
       style={
         isRainbowMode
-          ? {} // No background color in rainbow mode
-          : { backgroundColor: 'var(--bg-background)' }
+          ? { minWidth: 0 } // No background color in rainbow mode
+          : { minWidth: 0, backgroundColor: 'var(--bg-background)' }
       }
     >
       {/* Top Controls */}

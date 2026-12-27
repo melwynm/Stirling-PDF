@@ -40,6 +40,7 @@ public class RequestUriUtils {
                 || normalizedUri.startsWith("/locales/")
                 || normalizedUri.startsWith("/Login/")
                 || normalizedUri.startsWith("/samples/")
+                || normalizedUri.startsWith("/editor-fonts/")
                 || normalizedUri.startsWith("/classic-logo/")
                 || normalizedUri.startsWith("/modern-logo/")
                 || normalizedUri.startsWith("/og_images/")) {

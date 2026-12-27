@@ -115,6 +115,7 @@ export default function HomePage() {
 
   useEffect(() => {
     if (isMobile) {
+      let scrollTimer: number | undefined;
       const container = sliderRef.current;
       if (container) {
         isProgrammaticScroll.current = true;
@@ -122,11 +123,13 @@ export default function HomePage() {
         container.scrollTo({ left: offset, behavior: "smooth" });
 
         // Re-enable scroll listener after animation completes
-        setTimeout(() => {
+        scrollTimer = window.setTimeout(() => {
           isProgrammaticScroll.current = false;
         }, 500);
       }
-      return;
+      // A timer left from the previous view would end the guard mid-scroll and
+      // send the user back to it.
+      return () => window.clearTimeout(scrollTimer);
     }
 
     setActiveMobileView("tools");
@@ -171,9 +174,9 @@ export default function HomePage() {
     };
   }, [isMobile]);
 
-  // Automatically switch to workbench when read mode or multiTool is activated in mobile
+  // Automatically switch to workbench when read mode, multiTool or the text editor is activated in mobile
   useEffect(() => {
-    if (isMobile && (readerMode || selectedToolKey === 'multiTool')) {
+    if (isMobile && (readerMode || selectedToolKey === 'multiTool' || selectedToolKey === 'pdfTextEditor')) {
       setActiveMobileView('workbench');
     }
   }, [isMobile, readerMode, selectedToolKey]);

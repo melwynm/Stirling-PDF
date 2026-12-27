@@ -191,6 +191,7 @@ def generatedFrontendPaths = [
     'modern-logo',
     'og_images',
     'samples',
+    'editor-fonts',
     'manifest-classic.json'
 ]
 
