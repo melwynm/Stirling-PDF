@@ -34,6 +34,13 @@ class RequestUriUtilsTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"/mobile-scanner", "/mobile-sign"})
+    void phonePagesNeedNoLogin(String page) {
+        assertTrue(RequestUriUtils.isStaticResource("", page));
+        assertTrue(RequestUriUtils.isStaticResource("/pdf", "/pdf" + page));
+    }
+
+    @ParameterizedTest
     @CsvSource({"/pdf,/pdf/a%2Db,/a-b", "'',/a/b,/a/b"})
     void normalizeUriDecodesAndDropsTheContextPath(
             String contextPath, String uri, String expected) {

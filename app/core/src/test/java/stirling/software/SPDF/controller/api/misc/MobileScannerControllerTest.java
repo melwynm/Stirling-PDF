@@ -17,6 +17,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.io.Resource;
@@ -48,22 +50,38 @@ class MobileScannerControllerTest {
 
     private void enableMobileScanner() {
         when(applicationProperties.getSystem()).thenReturn(systemProps);
-        when(systemProps.isEnableMobileScanner()).thenReturn(true);
+        when(systemProps.isMobileTransferEnabled()).thenReturn(true);
     }
 
     private void disableMobileScanner() {
         when(applicationProperties.getSystem()).thenReturn(systemProps);
-        when(systemProps.isEnableMobileScanner()).thenReturn(false);
+        when(systemProps.isMobileTransferEnabled()).thenReturn(false);
     }
 
     @Test
     void createSession_whenScannerDisabled_returnsForbidden() {
         when(applicationProperties.getSystem()).thenReturn(systemProps);
-        when(systemProps.isEnableMobileScanner()).thenReturn(false);
+        when(systemProps.isMobileTransferEnabled()).thenReturn(false);
 
         ResponseEntity<Map<String, Object>> response = controller.createSession("test-session");
 
         assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,false,true", "false,true,true", "true,true,true", "false,false,false"})
+    void sessionsWorkWhenEitherPhoneFeatureIsEnabled(
+            boolean scanner, boolean signature, boolean allowed) {
+        ApplicationProperties properties = new ApplicationProperties();
+        properties.getSystem().setEnableMobileScanner(scanner);
+        properties.getSystem().setEnableMobileSignature(signature);
+        controller = new MobileScannerController(mobileScannerService, properties);
+
+        ResponseEntity<Map<String, Object>> response = controller.validateSession("test-session");
+
+        // The session itself is unknown, so an enabled feature answers 404 instead of 403.
+        assertEquals(
+                allowed ? HttpStatus.NOT_FOUND : HttpStatus.FORBIDDEN, response.getStatusCode());
     }
 
     // --- createSession tests ---

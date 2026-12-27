@@ -33,6 +33,7 @@ export interface AppConfig {
   kmsSigningEnabled?: boolean;
   managedSignerProviders?: Array<'KMS' | 'REMOTE' | 'CLOUD_KMS' | 'QES' | 'PKCS11'>;
   enableMobileScanner?: boolean;
+  enableMobileSignature?: boolean;
   mobileScannerConvertToPdf?: boolean;
   mobileScannerImageResolution?: string;
   mobileScannerPageFormat?: string;

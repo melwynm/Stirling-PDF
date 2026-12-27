@@ -43,7 +43,7 @@ public class MobileScannerUploadFilter extends OncePerRequestFilter {
         ApplicationProperties.System system = applicationProperties.getSystem();
         // When the feature is off the controller answers 403 without touching the session.
         return !"POST".equals(request.getMethod())
-                || !system.isEnableMobileScanner()
+                || !system.isMobileTransferEnabled()
                 || !RequestUriUtils.normalizeUri(request.getContextPath(), request.getRequestURI())
                         .startsWith(UPLOAD_PREFIX);
     }

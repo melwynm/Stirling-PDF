@@ -100,6 +100,14 @@ class MobileScannerUploadFilterTest {
         verify(chain).doFilter(any(), any());
     }
 
+    @Test
+    void checksUploadsWhenOnlyPhoneSignaturesAreEnabled() throws Exception {
+        properties.getSystem().setEnableMobileScanner(false);
+        properties.getSystem().setEnableMobileSignature(true);
+
+        assertEquals(400, run(upload("unknown", 1024)).getStatus());
+    }
+
     private static MockHttpServletRequest upload(String sessionId, long contentLength) {
         // The mock derives its length from its content, so large bodies are only declared.
         return new MockHttpServletRequest("POST", "/api/v1/mobile-scanner/upload/" + sessionId) {

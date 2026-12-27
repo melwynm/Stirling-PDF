@@ -11,6 +11,7 @@ import Signup from "@app/routes/Signup";
 import AuthCallback from "@app/routes/AuthCallback";
 import InviteAccept from "@app/routes/InviteAccept";
 import MobileScannerPage from "@app/pages/MobileScannerPage";
+import MobileSignPage from "@app/pages/MobileSignPage";
 import PublicRecipientSigningPage from "@app/pages/PublicRecipientSigningPage";
 import Onboarding from "@app/components/onboarding/Onboarding";
 
@@ -23,7 +24,7 @@ import "@app/styles/auth-theme.css";
 // Import file ID debugging helpers (development only)
 import "@app/utils/fileIdSafety";
 
-// Minimal providers for mobile scanner - no API calls, no authentication
+// Minimal providers for the phone pages - no API calls, no authentication
 function MobileScannerProviders({ children }: { children: React.ReactNode }) {
   return (
     <PreferencesProvider>
@@ -45,6 +46,15 @@ export default function App() {
           element={
             <MobileScannerProviders>
               <MobileScannerPage />
+            </MobileScannerProviders>
+          }
+        />
+        {/* Opened on a phone from the QR code in the Sign tool */}
+        <Route
+          path="/mobile-sign"
+          element={
+            <MobileScannerProviders>
+              <MobileSignPage />
             </MobileScannerProviders>
           }
         />

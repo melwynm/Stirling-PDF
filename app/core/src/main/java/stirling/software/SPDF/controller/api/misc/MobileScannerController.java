@@ -72,7 +72,7 @@ public class MobileScannerController {
      * @return Error response if disabled, null if enabled
      */
     private ResponseEntity<Map<String, Object>> checkFeatureEnabled() {
-        if (!applicationProperties.getSystem().isEnableMobileScanner()) {
+        if (!applicationProperties.getSystem().isMobileTransferEnabled()) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(
                             Map.of(
@@ -289,7 +289,7 @@ public class MobileScannerController {
             @Parameter(description = "Filename to download", required = true) @PathVariable
                     String filename) {
 
-        if (!applicationProperties.getSystem().isEnableMobileScanner()) {
+        if (!applicationProperties.getSystem().isMobileTransferEnabled()) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
 
