@@ -45,6 +45,7 @@ export const TOOL_CREDIT_COSTS: Record<ToolId, number> = {
   multiTool: CREDIT_COSTS.SMALL,
   compare: CREDIT_COSTS.SMALL,
   addAttachments: CREDIT_COSTS.SMALL,
+  createPortfolio: CREDIT_COSTS.SMALL,
   getPdfInfo: CREDIT_COSTS.MEDIUM,
   validateSignature: CREDIT_COSTS.SMALL,
   read: CREDIT_COSTS.SMALL,

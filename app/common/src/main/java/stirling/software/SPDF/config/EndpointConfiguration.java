@@ -382,6 +382,8 @@ public class EndpointConfiguration {
         addEndpointToGroup("Other", "fix-accessibility");
         addEndpointToGroup("Other", "add-attachments");
         addEndpointToGroup("Other", "batch-process-attachments");
+        addEndpointToGroup("Other", "create-portfolio");
+        addEndpointToGroup("Other", "flatten-portfolio");
         addEndpointToGroup("Other", "list-attachments");
         addEndpointToGroup("Other", "extract-single-attachment");
         addEndpointToGroup("Other", "replace-invert-pdf");
@@ -504,6 +506,8 @@ public class EndpointConfiguration {
         addEndpointToGroup("Java", "pdf-to-markdown");
         addEndpointToGroup("Java", "add-attachments");
         addEndpointToGroup("Java", "batch-process-attachments");
+        addEndpointToGroup("Java", "create-portfolio");
+        addEndpointToGroup("Java", "flatten-portfolio");
         addEndpointToGroup("Java", "list-attachments");
         addEndpointToGroup("Java", "extract-single-attachment");
         addEndpointToGroup("Java", "compress-pdf");

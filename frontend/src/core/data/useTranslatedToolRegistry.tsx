@@ -73,6 +73,7 @@ import { repairOperationConfig } from "@app/hooks/tools/repair/useRepairOperatio
 import { addWatermarkOperationConfig } from "@app/hooks/tools/addWatermark/useAddWatermarkOperation";
 import { addStampOperationConfig } from "@app/components/tools/addStamp/useAddStampOperation";
 import { addAttachmentsOperationConfig } from "@app/hooks/tools/addAttachments/useAddAttachmentsOperation";
+import { createPortfolioOperationConfig } from "@app/hooks/tools/createPortfolio/useCreatePortfolioOperation";
 import { unlockPdfFormsOperationConfig } from "@app/hooks/tools/unlockPdfForms/useUnlockPdfFormsOperation";
 import { singleLargePageOperationConfig } from "@app/hooks/tools/singleLargePage/useSingleLargePageOperation";
 import { ocrOperationConfig } from "@app/hooks/tools/ocr/useOCROperation";
@@ -137,14 +138,17 @@ import CropAutomationSettings from "@app/components/tools/crop/CropAutomationSet
 import RotateAutomationSettings from "@app/components/tools/rotate/RotateAutomationSettings";
 import SplitAutomationSettings from "@app/components/tools/split/SplitAutomationSettings";
 import AddAttachmentsSettings from "@app/components/tools/addAttachments/AddAttachmentsSettings";
+import CreatePortfolioSettings from "@app/components/tools/createPortfolio/CreatePortfolioSettings";
 import RemovePagesSettings from "@app/components/tools/removePages/RemovePagesSettings";
 import RemoveBlanksSettings from "@app/components/tools/removeBlanks/RemoveBlanksSettings";
 import AddPageNumbersAutomationSettings from "@app/components/tools/addPageNumbers/AddPageNumbersAutomationSettings";
 import OverlayPdfsSettings from "@app/components/tools/overlayPdfs/OverlayPdfsSettings";
+import CreatePortfolio from "@app/tools/CreatePortfolio";
 import ValidateSignature from "@app/tools/ValidateSignature";
 import ShowJS from "@app/tools/ShowJS";
 import Automate from "@app/tools/Automate";
 import Compare from "@app/tools/Compare";
+import { ANY_FILE_FORMAT } from "@app/constants/toolFileFormats";
 import { CONVERT_SUPPORTED_FORMATS } from "@app/constants/convertSupportedFornats";
 
 
@@ -688,6 +692,20 @@ export function useTranslatedToolCatalog(): TranslatedToolCatalog {
         endpoints: ["add-attachments", "batch-process-attachments", "list-attachments", "extract-single-attachment"],
         operationConfig: addAttachmentsOperationConfig,
         automationSettings: AddAttachmentsSettings,
+      },
+      createPortfolio: {
+        icon: <LocalIcon icon="library-books-outline-rounded" width="1.5rem" height="1.5rem" />,
+        name: t("home.createPortfolio.title", "Create Portfolio"),
+        component: CreatePortfolio,
+        description: t("home.createPortfolio.desc", "Bundle files of any type into one PDF Portfolio"),
+        categoryId: ToolCategoryId.STANDARD_TOOLS,
+        subcategoryId: SubcategoryId.PAGE_FORMATTING,
+        synonyms: getSynonyms(t, "createPortfolio"),
+        maxFiles: -1,
+        supportedFormats: [ANY_FILE_FORMAT],
+        endpoints: ["create-portfolio"],
+        operationConfig: createPortfolioOperationConfig,
+        automationSettings: CreatePortfolioSettings,
       },
 
       // Extraction
