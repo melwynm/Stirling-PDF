@@ -2,6 +2,7 @@ import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { Modal } from '@mantine/core';
 import { Dropzone } from '@mantine/dropzone';
 import { StirlingFileStub } from '@app/types/fileContext';
+import { isFormatSupported } from '@app/constants/toolFileFormats';
 import { useFileManager } from '@app/hooks/useFileManager';
 import { useFilesModalContext } from '@app/contexts/FilesModalContext';
 import { useAppConfig } from '@app/contexts/AppConfigContext';
@@ -35,7 +36,7 @@ const FileManager: React.FC<FileManagerProps> = ({ selectedTool }) => {
   const isFileSupported = useCallback((fileName: string) => {
     if (!selectedTool?.supportedFormats) return true;
     const extension = fileName.split('.').pop()?.toLowerCase();
-    return selectedTool.supportedFormats.includes(extension || '');
+    return isFormatSupported(selectedTool.supportedFormats, extension);
   }, [selectedTool?.supportedFormats]);
 
   const refreshRecentFiles = useCallback(async () => {

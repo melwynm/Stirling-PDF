@@ -9,6 +9,8 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
+import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSInputStream;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSString;
@@ -539,6 +541,15 @@ public class GetInfoOnPDF {
             // Attachments
             ArrayNode attachmentsArray = extractAttachments(document);
             other.set("Attachments", attachmentsArray);
+
+            // Portfolio (Adobe PDF Collection): a /Collection dictionary in the catalog
+            COSBase collectionBase =
+                    catalog.getCOSObject().getDictionaryObject(COSName.getPDFName("Collection"));
+            other.put("IsPortfolio", collectionBase != null);
+            if (collectionBase instanceof COSDictionary collectionDict) {
+                COSName view = collectionDict.getCOSName(COSName.getPDFName("View"));
+                other.put("PortfolioView", view != null ? view.getName() : null);
+            }
 
             // JavaScript with security analysis
             ArrayNode javascriptArray = extractJavaScript(catalog);

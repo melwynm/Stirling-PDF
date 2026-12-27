@@ -12,6 +12,8 @@ import { PdfViewerToolbar } from '@app/components/viewer/PdfViewerToolbar';
 import { ThumbnailSidebar } from '@app/components/viewer/ThumbnailSidebar';
 import { BookmarkSidebar } from '@app/components/viewer/BookmarkSidebar';
 import { AttachmentSidebar } from '@app/components/viewer/AttachmentSidebar';
+import { PortfolioSidebar } from '@app/components/viewer/PortfolioSidebar';
+import { usePortfolio } from '@app/components/viewer/hooks/usePortfolio';
 import { useNavigationGuard, useNavigationState } from '@app/contexts/NavigationContext';
 import { useSignature } from '@app/contexts/SignatureContext';
 import { useRedaction } from '@app/contexts/RedactionContext';
@@ -194,7 +196,7 @@ const EmbedPdfViewerContent = ({
   const selectedFileIds = state.ui.selectedFileIds;
 
   // Navigation guard for unsaved changes
-  const { setHasUnsavedChanges, registerUnsavedChangesChecker, unregisterUnsavedChangesChecker } = useNavigationGuard();
+  const { requestNavigation, setHasUnsavedChanges, registerUnsavedChangesChecker, unregisterUnsavedChangesChecker } = useNavigationGuard();
 
   const { selectedTool } = useNavigationState();
 
@@ -319,6 +321,18 @@ const EmbedPdfViewerContent = ({
     }
     return null;
   }, [previewFile, activeFiles, activeFileIndex]);
+
+  const {
+    portfolio,
+    previewedName: previewedMemberName,
+    checkForPortfolio,
+    previewMember,
+    importMember,
+    closePreview: closeMemberPreview,
+  } = usePortfolio({
+    activeFile: activeFiles[activeFileIndex] ?? activeFiles[0] ?? null,
+    previewFile: previewFile ?? null,
+  });
 
   // Get file with URL for rendering
   const fileWithUrl = useFileWithUrl(currentFile);
@@ -956,8 +970,9 @@ const EmbedPdfViewerContent = ({
           variant="filled"
           color="gray"
           size="lg"
-          style={{ position: 'absolute', top: '1rem', right: '1rem', zIndex: 1000, borderRadius: '50%' }}
-          onClick={onClose}
+          style={{ position: 'absolute', top: '1rem', right: `${totalRightMargin + 1}rem`, zIndex: 1000, borderRadius: '50%' }}
+          onClick={previewedMemberName ? closeMemberPreview : onClose}
+          aria-label={t('viewer.closePreview', 'Close preview')}
         >
           <CloseIcon />
         </ActionIcon>
@@ -1009,7 +1024,7 @@ const EmbedPdfViewerContent = ({
               enableAnnotations={shouldEnableAnnotations}
               showBakedAnnotations={isAnnotationsVisible}
               enableRedaction={shouldEnableRedaction}
-              enableFormFill={shouldEnableFormFill}
+              enableFormFill={shouldEnableFormFill && !previewedMemberName}
               formEditingActive={isFormFillToolActive}
               isManualRedactionMode={isManualRedactMode}
               signatureApiRef={signatureApiRef as React.RefObject<any>}
@@ -1023,11 +1038,13 @@ const EmbedPdfViewerContent = ({
               }}
             />
             {/* Floating save bar for form-filled PDFs (like Chrome/Firefox PDF viewers) */}
-            <FormSaveBar
-              file={currentFile ?? null}
-              isFormFillToolActive={isFormFillToolActive}
-              onApply={handleFormApply}
-            />
+            {!previewedMemberName && (
+              <FormSaveBar
+                file={currentFile ?? null}
+                isFormFillToolActive={isFormFillToolActive}
+                onApply={handleFormApply}
+              />
+            )}
             <StampPlacementOverlay
               containerRef={pdfContainerRef}
               isActive={isPlacementOverlayActive}
@@ -1079,12 +1096,27 @@ const EmbedPdfViewerContent = ({
         documentCacheKey={bookmarkCacheKey}
         preloadCacheKeys={allBookmarkCacheKeys}
       />
-      <AttachmentSidebar
-        visible={isAttachmentSidebarVisible}
-        thumbnailVisible={isThumbnailSidebarVisible}
-        documentCacheKey={bookmarkCacheKey}
-        preloadCacheKeys={allBookmarkCacheKeys}
-      />
+      {portfolio ? (
+        <PortfolioSidebar
+          visible={isAttachmentSidebarVisible}
+          thumbnailVisible={isThumbnailSidebarVisible}
+          file={portfolio.file}
+          members={portfolio.members}
+          previewedName={previewedMemberName}
+          addInsteadOfPreview={isInAnnotationTool || isManualRedactMode || isFormFillToolActive}
+          onPreview={previewMember}
+          onImport={importMember}
+          guardLeaving={requestNavigation}
+        />
+      ) : (
+        <AttachmentSidebar
+          visible={isAttachmentSidebarVisible}
+          thumbnailVisible={isThumbnailSidebarVisible}
+          documentCacheKey={bookmarkCacheKey}
+          preloadCacheKeys={allBookmarkCacheKeys}
+          onAttachmentsLoaded={checkForPortfolio}
+        />
+      )}
 
       {/* Navigation Warning Modal */}
       {!previewFile && (

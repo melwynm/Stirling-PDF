@@ -137,6 +137,42 @@
   font-size: 0.75rem;
 }
 
+/* A portfolio's files hold two buttons each, so the name itself is a button too. */
+.portfolio-item {
+  cursor: default;
+}
+
+.portfolio-item__open {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.portfolio-item__open:focus-visible {
+  outline: 2px solid var(--mantine-color-blue-6);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}
+
+.portfolio-item__actions {
+  display: flex;
+  flex-shrink: 0;
+}
+
+.portfolio-item--current {
+  background: color-mix(in srgb, var(--mantine-color-blue-6) 12%, var(--bg-toolbar));
+  border-color: color-mix(in srgb, var(--mantine-color-blue-6) 40%, transparent);
+}
+
 /* Smooth fade-in animation */
 @keyframes attachment-fade-in {
   from {
