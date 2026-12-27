@@ -170,6 +170,10 @@
     },
     {
       "moduleName": ".*",
+      "moduleLicense": "EPL-2.0"
+    },
+    {
+      "moduleName": ".*",
       "moduleLicense": "Ubuntu Font Licence 1.0"
     },
     {
