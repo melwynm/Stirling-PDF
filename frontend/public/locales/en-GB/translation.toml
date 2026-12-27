@@ -3029,6 +3029,28 @@ description = "These cookies are essential for the website to function properly.
 posthog = "PostHog Analytics"
 scarf = "Scarf Pixel"
 
+[createPortfolio]
+settings = "Portfolio Settings"
+submit = "Create Portfolio"
+title = "Portfolio Results"
+coverTitle = "Cover page title"
+coverTitleInfo = "The heading on the cover page, shown by PDF readers that don't support portfolios."
+coverTitlePlaceholder = "PDF Portfolio"
+
+[createPortfolio.tooltip.header]
+title = "About PDF Portfolios"
+
+[createPortfolio.tooltip.description]
+title = "What it does"
+text = "Puts your files, whatever their type, whole inside one PDF. Open the result to browse the files and view or save any of them."
+
+[createPortfolio.tooltip.olderReaders]
+title = "Older readers"
+text = "Readers that don't support portfolios show a cover page with the files attached."
+
+[createPortfolio.error]
+failed = "An error occurred while creating the PDF portfolio."
+
 [crop]
 autoCrop = "Auto-crop whitespace"
 header = "Crop PDF"
@@ -3882,6 +3904,11 @@ title = "Compress"
 desc = "Convert files between different formats"
 tags = "transform,change,convert,PDF to Word,PDF to Excel,PDF to image,Word to PDF,Excel to PDF,PowerPoint to PDF,HTML to PDF,export,import,file conversion,format change,save as"
 title = "Convert"
+
+[home.createPortfolio]
+title = "Create Portfolio"
+desc = "Bundle files of any type into one PDF Portfolio"
+tags = "portfolio,bundle,package,collection,combine files,binder,embed files,adobe portfolio,mixed files"
 
 [home.crop]
 desc = "Crop a PDF to reduce its size (maintains text!)"
@@ -4794,6 +4821,7 @@ singlePageView = "Single Page View"
 unknownFile = "Unknown file"
 zoomIn = "Zoom In"
 zoomOut = "Zoom Out"
+closePreview = "Close preview"
 
 [rightRail]
 closeSelected = "Close Selected Files"
@@ -7598,6 +7626,21 @@ noDocument = "Open a PDF to view its attachments."
 loading = "Loading attachments..."
 empty = "No attachments in this document"
 noMatch = "No attachments match your search"
+
+
+[viewer.portfolio]
+memberUnavailable = "This file could not be read from the portfolio."
+importFailed = "This file could not be added to your workspace."
+imported = "{{name}} was added to your files"
+download = "Download {{name}}"
+open = "Open {{name}}"
+title = "Portfolio"
+searchPlaceholder = "Search files"
+import = "Add {{name}} to your files"
+importShort = "Add to your files"
+downloadShort = "Download"
+empty = "This portfolio has no files"
+noMatch = "No files match your search"
 
 [viewer.formBar]
 title = "Form Fields"

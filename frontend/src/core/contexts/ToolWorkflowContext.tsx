@@ -3,7 +3,7 @@
  * Eliminates prop drilling with a single, simple context
  */
 
-import React, { createContext, useContext, useReducer, useCallback, useMemo, useEffect } from 'react';
+import React, { createContext, useContext, useReducer, useCallback, useMemo, useEffect, useRef } from 'react';
 import { useToolManagement, type ToolAvailabilityMap } from '@app/hooks/useToolManagement';
 import { PageEditorFunctions } from '@app/types/pageEditor';
 import { ToolRegistryEntry, ToolRegistry } from '@app/data/toolsTaxonomy';
@@ -52,6 +52,11 @@ interface ToolWorkflowContextValue extends ToolWorkflowState {
   setReaderMode: (mode: boolean) => void;
   setToolPanelMode: (mode: ToolPanelMode) => void;
   setPreviewFile: (file: File | null) => void;
+  /**
+   * Registers how to turn the previewed file into a real one. Choosing a tool runs it first, so the
+   * tool works on the file on screen. It resolves to false if the file could not be added.
+   */
+  registerPreviewImport: (importFile: (() => Promise<boolean>) | null) => void;
   setPageEditorFunctions: (functions: PageEditorFunctions | null) => void;
   setSearchQuery: (query: string) => void;
 
@@ -156,6 +161,11 @@ export function ToolWorkflowProvider({ children }: ToolWorkflowProviderProps) {
       actions.setWorkbench('viewer');
     }
   }, [actions]);
+
+  const previewImportRef = useRef<(() => Promise<boolean>) | null>(null);
+  const registerPreviewImport = useCallback((importFile: (() => Promise<boolean>) | null) => {
+    previewImportRef.current = importFile;
+  }, []);
 
   const setPageEditorFunctions = useCallback((functions: PageEditorFunctions | null) => {
     dispatch({ type: 'SET_PAGE_EDITOR_FUNCTIONS', payload: functions });
@@ -278,6 +288,15 @@ export function ToolWorkflowProvider({ children }: ToolWorkflowProviderProps) {
       return;
     }
 
+    const importPreview = previewImportRef.current;
+    if (importPreview && toolId !== 'read') {
+      previewImportRef.current = null;
+      void importPreview().then((imported) => {
+        if (imported) handleToolSelect(toolId);
+      });
+      return;
+    }
+
     // If we're currently on a custom workbench (e.g., Validate Signature report),
     // selecting any tool should take the user back to the default file manager view.
     const wasInCustomWorkbench = !isBaseWorkbench(navigationState.workbench);
@@ -365,6 +384,7 @@ export function ToolWorkflowProvider({ children }: ToolWorkflowProviderProps) {
     setReaderMode,
     setToolPanelMode,
     setPreviewFile,
+    registerPreviewImport,
     setPageEditorFunctions,
     setSearchQuery,
     selectTool: actions.setSelectedTool,
@@ -408,6 +428,7 @@ export function ToolWorkflowProvider({ children }: ToolWorkflowProviderProps) {
     setReaderMode,
     setToolPanelMode,
     setPreviewFile,
+    registerPreviewImport,
     setPageEditorFunctions,
     setSearchQuery,
     actions.setSelectedTool,

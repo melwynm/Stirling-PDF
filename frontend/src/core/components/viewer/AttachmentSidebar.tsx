@@ -13,6 +13,7 @@ interface AttachmentSidebarProps {
   thumbnailVisible: boolean;
   documentCacheKey?: string;
   preloadCacheKeys?: string[];
+  onAttachmentsLoaded?: (documentCacheKey: string, count: number) => void;
 }
 
 const SIDEBAR_WIDTH = '15rem';
@@ -32,7 +33,7 @@ const createEntry = (overrides: Partial<AttachmentCacheEntry> = {}): AttachmentC
   ...overrides,
 });
 
-export const AttachmentSidebar = ({ visible, thumbnailVisible, documentCacheKey, preloadCacheKeys = [] }: AttachmentSidebarProps) => {
+export const AttachmentSidebar = ({ visible, thumbnailVisible, documentCacheKey, preloadCacheKeys = [], onAttachmentsLoaded }: AttachmentSidebarProps) => {
   const { t } = useTranslation();
   const { attachmentActions, hasAttachmentSupport } = useViewer();
   const [searchTerm, setSearchTerm] = useState('');
@@ -114,13 +115,16 @@ export const AttachmentSidebar = ({ visible, thumbnailVisible, documentCacheKey,
 
     const key = documentCacheKey;
     const cached = cacheRef.current.get(key);
-    if (cached && (cached.status === 'loading' || cached.status === 'success')) {
+    // A cancelled fetch leaves no result behind, so only a finished one counts.
+    if (cached?.status === 'success') {
       return;
     }
 
     let cancelled = false;
     const updateEntry = (entry: AttachmentCacheEntry) => {
-      cacheRef.current.set(key, entry);
+      if (entry.status === 'success' || entry.status === 'error') {
+        cacheRef.current.set(key, entry);
+      }
       if (!cancelled && currentKeyRef.current === key) {
         setActiveEntry(entry);
       }
@@ -133,10 +137,16 @@ export const AttachmentSidebar = ({ visible, thumbnailVisible, documentCacheKey,
     }));
 
     const fetchWithRetry = async () => {
-      const maxAttempts = 10;
+      const maxAttempts = 200;
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
         try {
           const result = await attachmentActions.getAttachments();
+          if (result === null && attempt < maxAttempts - 1) {
+            // The viewer is still opening this document.
+            await new Promise(resolve => setTimeout(resolve, 50));
+            if (cancelled) return [];
+            continue;
+          }
           return Array.isArray(result) ? result : [];
         } catch (error: any) {
           const message = typeof error?.message === 'string' ? error.message.toLowerCase() : '';
@@ -167,6 +177,7 @@ export const AttachmentSidebar = ({ visible, thumbnailVisible, documentCacheKey,
         if (currentKeyRef.current === key) {
           attachmentActions.setLocalAttachments(attachments, null);
         }
+        onAttachmentsLoaded?.(key, attachments.length);
       })
       .catch(error => {
         if (cancelled) return;
@@ -187,7 +198,7 @@ export const AttachmentSidebar = ({ visible, thumbnailVisible, documentCacheKey,
     return () => {
       cancelled = true;
     };
-  }, [attachmentSupport, documentCacheKey, fetchNonce, attachmentActions]);
+  }, [attachmentSupport, documentCacheKey, fetchNonce, attachmentActions, onAttachmentsLoaded]);
 
   const requestReload = useCallback(() => {
     if (!documentCacheKey) return;

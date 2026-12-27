@@ -4,6 +4,7 @@ import {
 } from '@mantine/core';
 import { Dropzone } from '@mantine/dropzone';
 import { useFileSelection, useFileState, useFileManagement, useFileActions, useFileContext } from '@app/contexts/FileContext';
+import { isFormatSupported } from '@app/constants/toolFileFormats';
 import { useNavigationActions } from '@app/contexts/NavigationContext';
 import { zipFileService } from '@app/services/zipFileService';
 import { detectFileExtension } from '@app/utils/fileUtils';
@@ -32,7 +33,7 @@ const FileEditor = ({
   // Utility function to check if a file extension is supported
   const isFileSupported = useCallback((fileName: string): boolean => {
     const extension = detectFileExtension(fileName);
-    return extension ? supportedExtensions.includes(extension) : false;
+    return isFormatSupported(supportedExtensions, extension);
   }, [supportedExtensions]);
 
   // Use optimized FileContext hooks
