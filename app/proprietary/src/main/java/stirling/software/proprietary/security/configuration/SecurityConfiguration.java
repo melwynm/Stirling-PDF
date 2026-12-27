@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.http.HttpMethod;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -38,6 +39,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.http.HttpServletRequest;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -353,7 +355,10 @@ public class SecurityConfiguration {
                                                 return RequestUriUtils.isStaticResource(
                                                                 contextPath, uri)
                                                         || RequestUriUtils.isPublicAuthEndpoint(
-                                                                uri, contextPath);
+                                                                uri, contextPath)
+                                                        || (isPageRequest(req)
+                                                                && RequestUriUtils.isAppPage(
+                                                                        contextPath, uri));
                                             })
                                     .permitAll()
                                     .anyRequest()
@@ -457,6 +462,11 @@ public class SecurityConfiguration {
             http.authorizeHttpRequests(authz -> authz.anyRequest().permitAll());
         }
         return http.build();
+    }
+
+    private static boolean isPageRequest(HttpServletRequest request) {
+        return HttpMethod.GET.matches(request.getMethod())
+                || HttpMethod.HEAD.matches(request.getMethod());
     }
 
     public DaoAuthenticationProvider daoAuthenticationProvider() {

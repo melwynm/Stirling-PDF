@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { springAuth } from '@app/auth/springAuthClient';
 import { handleAuthCallbackSuccess } from '@app/extensions/authCallback';
+import { takeReturnPath } from '@app/utils/loginRedirect';
 import styles from '@app/routes/AuthCallback.module.css';
 
 /**
@@ -9,7 +10,7 @@ import styles from '@app/routes/AuthCallback.module.css';
  *
  * This component is rendered after OAuth providers (GitHub, Google, etc.) redirect back.
  * The JWT is passed in the URL fragment (#access_token=...) by the Spring backend.
- * We extract it, store in localStorage, and redirect to the home page.
+ * We extract it, store in localStorage, and open the page the person asked for.
  */
 export default function AuthCallback() {
   const navigate = useNavigate();
@@ -117,10 +118,10 @@ export default function AuthCallback() {
         await new Promise(resolve => setTimeout(resolve, 100));
         console.log(`[AuthCallback:${executionId}] Elapsed after stabilization wait: ${(performance.now() - startTime).toFixed(2)}ms`);
 
-        console.log(`[AuthCallback:${executionId}] Step 7: Navigating to home page`);
+        console.log(`[AuthCallback:${executionId}] Step 7: Leaving the callback page`);
 
-        // Clear the hash from URL and redirect to home page
-        navigate('/', { replace: true });
+        // Clear the hash from URL and open the page asked for before the login
+        navigate(takeReturnPath(), { replace: true });
 
         const duration = performance.now() - startTime;
         console.log(`[AuthCallback:${executionId}] ✓ Authentication complete (${duration.toFixed(2)}ms)`);

@@ -1,4 +1,6 @@
 import { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
+import { withBasePath } from '@app/constants/app';
+import { redirectToLogin } from '@app/utils/loginRedirect';
 
 let isRefreshing = false;
 let failedQueue: Array<{
@@ -82,9 +84,9 @@ async function refreshAuthToken(client: AxiosInstance): Promise<string> {
     clearJwtTokenFromStorage();
 
     // Redirect to login
-    if (window.location.pathname !== '/login') {
+    if (window.location.pathname !== withBasePath('/login')) {
       console.log('[API Client] Redirecting to login page...');
-      window.location.href = '/login';
+      redirectToLogin();
     }
 
     throw error;
