@@ -1,5 +1,6 @@
 package stirling.software.proprietary.security;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -11,6 +12,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -60,6 +63,18 @@ class CustomLogoutSuccessHandlerTest {
         customLogoutSuccessHandler.onLogoutSuccess(request, response, null);
 
         verify(response).sendRedirect(logoutPath);
+    }
+
+    @Test
+    void refusedSingleSignOnReturnsToTheLoginPageWithTheReason() throws IOException {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/pdf/logout");
+        request.setContextPath("/pdf");
+        request.setParameter("oAuth2RequiresLicense", "true");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        customLogoutSuccessHandler.onLogoutSuccess(request, response, null);
+
+        assertEquals("/pdf/login?errorOAuth=oAuth2RequiresLicense", response.getRedirectedUrl());
     }
 
     @Test

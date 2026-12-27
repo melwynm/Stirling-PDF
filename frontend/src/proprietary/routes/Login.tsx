@@ -21,6 +21,17 @@ import OAuthButtons, { DEBUG_SHOW_ALL_PROVIDERS, oauthProviderConfig } from '@ap
 import DividerWithText from '@app/components/shared/DividerWithText';
 import LoggedInState from '@app/routes/login/LoggedInState';
 
+// Reasons the server gives when it refuses a login, with the message that explains each one
+const LOGIN_ERROR_KEYS: Record<string, string> = {
+  badCredentials: 'login.invalid',
+  maxUsersReached: 'login.maxUsersReached',
+  oAuth2AdminBlockedUser: 'login.oAuth2AdminBlockedUser',
+  oAuth2AutoCreateDisabled: 'login.oAuth2AutoCreateDisabled',
+  oAuth2RequiresLicense: 'login.oAuth2RequiresLicense',
+  saml2RequiresLicense: 'login.saml2RequiresLicense',
+  userIsDisabled: 'login.userIsDisabled',
+};
+
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -332,7 +343,8 @@ export default function Login() {
       if (errorFromState) {
         setError(errorFromState);
       } else if (errorFromQuery) {
-        setError(errorFromQuery);
+        const errorKey = Object.hasOwn(LOGIN_ERROR_KEYS, errorFromQuery) ? LOGIN_ERROR_KEYS[errorFromQuery] : null;
+        setError(errorKey ? t(errorKey) : errorFromQuery);
       }
 
       if (hasSsoLoginError && !autoLoginErrorRecorded.current) {
