@@ -1,4 +1,5 @@
 // frontend/src/services/httpErrorHandler.ts
+import { redirectToLogin } from '@app/utils/loginRedirect';
 import { alert } from '@app/components/toast';
 import { broadcastErroredFiles, extractErrorFileIds, extractProblemDetail, normalizeAxiosErrorData } from '@app/services/errorUtils';
 import { showSpecialErrorToast } from '@app/services/specialErrorToasts';
@@ -34,17 +35,14 @@ export async function handleHttpError(error: any): Promise<boolean> {
     // If not on auth page, redirect to login with expired session message
     if (!isAuthPage && !skipAuthRedirect) {
       console.debug('[httpErrorHandler] 401 detected, redirecting to login');
-      // Store the current location so we can redirect back after login
-      const currentLocation = window.location.pathname + window.location.search;
-      // Redirect to login with state (only show expired when a JWT existed)
+      // Come back to this page after login (only show expired when a JWT existed)
       let hadStoredJwt = false;
       try {
         hadStoredJwt = Boolean(localStorage.getItem('stirling_jwt'));
       } catch {
         // ignore storage access failures
       }
-      const expiredPrefix = hadStoredJwt ? 'expired=true&' : '';
-      window.location.href = `/login?${expiredPrefix}from=${encodeURIComponent(currentLocation)}`;
+      redirectToLogin(hadStoredJwt ? { expired: 'true' } : {});
       return true; // Suppress toast since we're redirecting
     }
 

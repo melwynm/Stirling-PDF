@@ -3,11 +3,13 @@
  */
 
 import { useEffect, useCallback, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import { ToolId } from '@app/types/toolId';
 import { parseToolRoute, updateToolRoute, clearToolRoute } from '@app/utils/urlRouting';
 import { ToolRegistry } from '@app/data/toolsTaxonomy';
 import { firePixel } from '@app/utils/scarfTracking';
 import { withBasePath } from '@app/constants/app';
+import { isAuthRoute } from '@app/constants/routes';
 import { useAppConfig } from '@app/contexts/AppConfigContext';
 
 /**
@@ -20,6 +22,8 @@ export function useNavigationUrlSync(
   registry: ToolRegistry,
   enableSync: boolean = true
 ) {
+  const { pathname } = useLocation();
+  const onAuthPage = isAuthRoute(pathname);
   const { config } = useAppConfig();
   const premiumEnabled = config?.premiumEnabled;
   const hasInitialized = useRef(false);
@@ -45,6 +49,8 @@ export function useNavigationUrlSync(
     if (!enableSync) return;
     // Wait for config to load before checking premium status
     if (config === null) return;
+    // A login page is not a tool; read the address once the login has led to the page asked for
+    if (onAuthPage) return;
     // Only run once on initial mount
     if (hasInitialized.current) return;
 
@@ -64,7 +70,7 @@ export function useNavigationUrlSync(
     }
 
     hasInitialized.current = true;
-  }, [checkPremiumAndSelect, config, enableSync, registry, selectedTool]); // Include dependencies
+  }, [checkPremiumAndSelect, config, enableSync, onAuthPage, registry, selectedTool]); // Include dependencies
 
   // Update URL when tool or workbench changes
   useEffect(() => {

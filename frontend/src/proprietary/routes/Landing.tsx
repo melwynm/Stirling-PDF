@@ -7,6 +7,7 @@ import { useBackendProbe } from '@app/hooks/useBackendProbe'
 import AuthLayout from '@app/routes/authShared/AuthLayout'
 import LoginHeader from '@app/routes/login/LoginHeader'
 import { useTranslation } from 'react-i18next'
+import { loginPathFrom } from '@app/utils/loginRedirect'
 
 /**
  * Landing component - Smart router based on authentication status
@@ -149,6 +150,6 @@ export default function Landing() {
   // No session - redirect to login page
   // This ensures the URL always shows /login when not authenticated
   return (config?.enableLogin === true && !backendProbe.loginDisabled)
-    ? <Navigate to="/login" replace state={{ from: location }} />
+    ? <Navigate to={loginPathFrom(`${location.pathname}${location.search}${location.hash}`)} replace />
     : <HomePage />;
 }

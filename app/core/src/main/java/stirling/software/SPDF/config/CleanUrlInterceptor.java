@@ -33,7 +33,10 @@ public class CleanUrlInterceptor implements HandlerInterceptor {
                     "startDate",
                     "endDate",
                     "async",
-                    "session");
+                    "session",
+                    "expired",
+                    "from",
+                    "token");
 
     @Override
     public boolean preHandle(
@@ -73,10 +76,10 @@ public class CleanUrlInterceptor implements HandlerInterceptor {
                     newQueryString.append(entry.getKey()).append("=").append(entry.getValue());
                 }
 
-                // Redirect to the URL with only allowed query parameters
+                // The request URI already has the context path; keep only the allowed parameters
                 String redirectUrl = requestURI + "?" + newQueryString;
 
-                response.sendRedirect(request.getContextPath() + redirectUrl);
+                response.sendRedirect(redirectUrl);
                 return false;
             }
         }
