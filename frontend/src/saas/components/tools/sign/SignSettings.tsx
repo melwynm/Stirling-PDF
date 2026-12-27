@@ -422,7 +422,7 @@ const SignSettings = ({
     if (signatureSource === 'saved') {
       return;
     }
-    const nextSource = allowedSignatureSources.includes(parameters.signatureType as SignatureSource)
+    const nextSource = allowedSignatureSources.includes(parameters.signatureType)
       ? (parameters.signatureType as SignatureSource)
       : effectiveDefaultSource;
     if (signatureSource !== nextSource) {

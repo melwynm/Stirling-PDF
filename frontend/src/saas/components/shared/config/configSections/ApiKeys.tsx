@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { Anchor, Group, Stack, Text, Button, Paper } from "@mantine/core";
 import UsageSection from "@app/components/shared/config/configSections/apiKeys/UsageSection";
 import ApiKeySection from "@app/components/shared/config/configSections/apiKeys/ApiKeySection";
