@@ -25,6 +25,7 @@ import { RulerOverlay, type PageMeasureScales, type PageScaleInfo, type Viewport
 import { useWheelZoom } from '@app/hooks/useWheelZoom';
 import { useFormFill } from '@app/tools/formFill/FormFillContext';
 import { FormSaveBar } from '@app/tools/formFill/FormSaveBar';
+import { FORM_APPLY_EVENT, type FormApplyDetail } from '@app/tools/formFill/formFillEvents';
 
 import type { PDFDict, PDFNumber } from '@cantoo/pdf-lib';
 
@@ -198,7 +199,7 @@ const EmbedPdfViewerContent = ({
   const { selectedTool } = useNavigationState();
 
   // Form fill context
-  const { fetchFields: fetchFormFields, setProviderMode } = useFormFill();
+  const { fetchFields: fetchFormFields, setProviderMode, draftHandlersRef } = useFormFill();
 
   const isInAnnotationTool = selectedTool === 'sign' || selectedTool === 'addText' || selectedTool === 'addImage' || selectedTool === 'annotate';
   const isSignatureMode = isInAnnotationTool;
@@ -550,7 +551,8 @@ const EmbedPdfViewerContent = ({
 
   // Register checker for unsaved changes (annotations only for now)
   useEffect(() => {
-    if (previewFile) {
+    // The form tool registers its own checker for typed values and staged fields.
+    if (previewFile || isFormFillToolActive) {
       return;
     }
 
@@ -572,7 +574,7 @@ const EmbedPdfViewerContent = ({
     return () => {
       unregisterUnsavedChangesChecker();
     };
-  }, [historyApiRef, previewFile, registerUnsavedChangesChecker, unregisterUnsavedChangesChecker, isManualRedactMode, redactionsApplied]);
+  }, [historyApiRef, previewFile, isFormFillToolActive, registerUnsavedChangesChecker, unregisterUnsavedChangesChecker, isManualRedactMode, redactionsApplied]);
 
   // Save changes - save annotations and redactions to file (overwrites active file)
   const applyChanges = useCallback(async () => {
@@ -651,8 +653,8 @@ const EmbedPdfViewerContent = ({
 
   // Apply form fill changes - reload the filled PDF into the viewer
   const handleFormApply = useCallback(async (filledBlob: Blob) => {
-    if (formApplyInProgressRef.current) return;
-    if (!currentFile || activeFileIds.length === 0) return;
+    if (formApplyInProgressRef.current) throw new Error('A form save is already in progress.');
+    if (!currentFile || activeFileIds.length === 0) throw new Error('No PDF is open.');
 
     formApplyInProgressRef.current = true;
     try {
@@ -694,25 +696,26 @@ const EmbedPdfViewerContent = ({
 
       // Replace the current file in context
       await actions.consumeFiles([currentFileId], stirlingFiles, stubs);
+      await fetchFormFields(stirlingFiles[0], getFormFillFileId(stirlingFiles[0]) ?? undefined);
 
       console.log('[Viewer] Form fill changes applied successfully');
     } catch (error) {
       console.error('[Viewer] Apply form changes failed:', error);
+      throw error;
     } finally {
       formApplyInProgressRef.current = false;
     }
-  }, [currentFile, activeFiles, activeFileIndex, actions, selectors, activeFileIds.length, rotationState.rotation]);
+  }, [currentFile, activeFiles, activeFileIndex, actions, selectors, activeFileIds.length, rotationState.rotation, fetchFormFields]);
 
   useEffect(() => {
+    if (previewFile) return;
     const handler = (e: Event) => {
-      const blob = (e as CustomEvent).detail?.blob;
-      if (blob) {
-        handleFormApply(blob);
-      }
+      const detail = (e as CustomEvent<FormApplyDetail>).detail;
+      detail.complete(handleFormApply(detail.blob));
     };
-    window.addEventListener('formfill:apply', handler);
-    return () => window.removeEventListener('formfill:apply', handler);
-  }, [handleFormApply]);
+    window.addEventListener(FORM_APPLY_EVENT, handler);
+    return () => window.removeEventListener(FORM_APPLY_EVENT, handler);
+  }, [handleFormApply, previewFile]);
 
   // Discard pending redactions but save already-applied ones
   // This is called when user clicks "Discard & Leave" - we want to:
@@ -921,7 +924,8 @@ const EmbedPdfViewerContent = ({
       // the effect re-fires before the async fetch completes.
     }
 
-    if (currentFile && !isCurrentFileEncrypted && (fileChanged || providerChanged)) {
+    // A form save refreshes the fields itself, so it can report when they are ready.
+    if (currentFile && !isCurrentFileEncrypted && !formApplyInProgressRef.current && (fileChanged || providerChanged)) {
       console.log('[FormFill] Fetching form fields for:', currentFileId);
       fetchFormFields(currentFile, currentFileId ?? undefined);
     }
@@ -1006,6 +1010,7 @@ const EmbedPdfViewerContent = ({
               showBakedAnnotations={isAnnotationsVisible}
               enableRedaction={shouldEnableRedaction}
               enableFormFill={shouldEnableFormFill}
+              formEditingActive={isFormFillToolActive}
               isManualRedactionMode={isManualRedactMode}
               signatureApiRef={signatureApiRef as React.RefObject<any>}
               annotationApiRef={annotationApiRef as React.RefObject<any>}
@@ -1085,9 +1090,17 @@ const EmbedPdfViewerContent = ({
       {!previewFile && (
         <NavigationWarningModal
           onApplyAndContinue={async () => {
+            if (isFormFillToolActive && draftHandlersRef.current) {
+              if (!(await draftHandlersRef.current.save())) throw new Error('Form changes could not be saved.');
+              return;
+            }
             await applyChanges();
           }}
           onDiscardAndContinue={async () => {
+            if (isFormFillToolActive && draftHandlersRef.current) {
+              draftHandlersRef.current.discard();
+              return;
+            }
             // Save applied redactions (if any) while discarding pending ones
             await discardAndSaveApplied();
             // Reset annotation changes ref so future show/hide doesn't re-prompt

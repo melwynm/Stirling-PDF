@@ -31,6 +31,8 @@ interface WidgetInputProps {
   scaleY: number;
   onFocus: (fieldName: string) => void;
   onChange: (fieldName: string, value: string) => void;
+  /** True while the structural editor owns the page, so widgets show but do not respond. */
+  editing: boolean;
 }
 
 /**
@@ -47,6 +49,7 @@ function WidgetInputInner({
   scaleY,
   onFocus,
   onChange,
+  editing,
 }: WidgetInputProps) {
   // Per-field value subscription — only this widget re-renders when its value changes
   const value = useFieldValue(field.name);
@@ -80,7 +83,7 @@ function WidgetInputInner({
         ? `0 0 0 2px ${error ? 'rgba(244, 67, 54, 0.25)' : 'rgba(33, 150, 243, 0.25)'}`
         : 'none',
     cursor: field.readOnly ? 'default' : 'text',
-    pointerEvents: 'auto',
+    pointerEvents: editing ? 'none' : 'auto',
     display: 'flex',
     alignItems: field.multiline ? 'stretch' : 'center',
   };
@@ -184,8 +187,10 @@ function WidgetInputInner({
       );
 
     case 'checkbox': {
-      // Checkbox is checked when value is anything other than 'Off' or empty
-      const isChecked = !!value && value !== 'Off';
+      // A widget with its own export value is checked only when the field holds that value
+      const isChecked = widget.exportValue
+        ? value === widget.exportValue || value === 'Yes'
+        : !!value && value !== 'Off';
       // When toggling on, use the widget's exportValue (e.g. 'Red', 'Blue') or fall back to 'Yes'
       const onValue = widget.exportValue || 'Yes';
       return (
@@ -212,8 +217,9 @@ function WidgetInputInner({
             style={{
               width: '85%',
               height: '85%',
-              maxWidth: height * 0.9, // Prevent it from getting too wide in rectangular boxes
-              maxHeight: width * 0.9,
+              // Keep the tick inside a rectangular box: clamp each axis by its own length.
+              maxWidth: width * 0.9,
+              maxHeight: height * 0.9,
               fontSize: `${Math.max(10, height * 0.75)}px`,
               lineHeight: 1,
               color: isChecked ? '#2196F3' : 'transparent',
@@ -265,6 +271,7 @@ function WidgetInputInner({
             multiple={field.multiSelect}
             style={{
               ...inputBaseStyle,
+              minWidth: '100%',
               padding: 0,
               paddingLeft: 2,
               appearance: 'auto',
@@ -318,14 +325,33 @@ function WidgetInputInner({
               height: Math.min(width, height) * 0.8,
               borderRadius: '50%',
               border: `1.5px solid ${isSelected || isActive ? '#2196F3' : '#666'}`,
+              // The border must sit inside the width, or the dot outgrows its widget.
+              boxSizing: 'border-box',
               background: isSelected ? '#2196F3' : '#FFF',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               boxShadow: isSelected ? 'inset 0 0 0 2px white' : 'none',
               transition: 'background 0.15s, border-color 0.15s',
+              flex: '0 0 auto',
             }}
           />
+          {editing && (
+            // Only while editing: a finished form normally has its own printed labels here.
+            <span
+              style={{
+                position: 'absolute',
+                left: '100%',
+                marginLeft: 4,
+                whiteSpace: 'nowrap',
+                fontSize: Math.max(9, Math.min(12, height * 0.9)),
+                lineHeight: `${height}px`,
+                color: '#333',
+              }}
+            >
+              {optionValue}
+            </span>
+          )}
         </div>
       );
     }
@@ -405,7 +431,10 @@ export function FormFieldOverlay({
   pageHeight,
   fileId,
 }: FormFieldOverlayProps) {
-  const { setValue, setActiveField, fieldsByPage, state, forFileId } = useFormFill();
+  const { setValue, setActiveField, effectiveFieldsByPage, state, forFileId, mode } = useFormFill();
+  // While the editor owns the page the outlines and handles do the interacting; these widgets
+  // are here to show what the field looks like, not to be typed into.
+  const editing = mode !== 'fill';
   const { activeFieldName, validationErrors } = state;
 
   // Get scale from EmbedPDF document state — same pattern as LinkLayer
@@ -428,8 +457,8 @@ export function FormFieldOverlay({
   }, [documentState, pageIndex, pageWidth, pageHeight]);
 
   const pageFields = useMemo(
-    () => fieldsByPage.get(pageIndex) || [],
-    [fieldsByPage, pageIndex],
+    () => effectiveFieldsByPage.get(pageIndex) || [],
+    [effectiveFieldsByPage, pageIndex],
   );
 
   const handleFocus = useCallback(
@@ -485,6 +514,7 @@ export function FormFieldOverlay({
                 scaleY={scaleY}
                 onFocus={handleFocus}
                 onChange={handleChange}
+                editing={editing}
               />
             );
           })

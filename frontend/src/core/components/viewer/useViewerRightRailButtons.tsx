@@ -87,7 +87,7 @@ export function useViewerRightRailButtons(
   const attachmentLabel = t('rightRail.toggleAttachments', 'Toggle Attachments');
   const printLabel = t('rightRail.print', 'Print PDF');
   const annotationsLabel = t('rightRail.annotations', 'Annotations');
-  const formFillLabel = t('rightRail.formFill', 'Fill Form');
+  const formFillLabel = t('rightRail.formFill', 'Form Editor');
   const rulerLabel = t('rightRail.ruler', 'Ruler / Measure');
   const readAloudLabel = t('rightRail.readAloud', 'Read Aloud');
   const readAloudSpeedLabel = t('rightRail.readAloudSpeed', 'Speed');
