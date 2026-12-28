@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,8 +25,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -99,6 +102,8 @@ public class ESignatureWorkflowService {
     private static final Duration DEFAULT_RETENTION_DURATION = Duration.ofDays(365);
     private static final Duration AUTHENTICATION_LOCK_DURATION = Duration.ofMinutes(15);
     private static final int MAX_WEBHOOK_ATTEMPTS = 8;
+    // Longer than the connect and request timeouts of ESignatureWebhookService together
+    private static final Duration WEBHOOK_CLAIM_DURATION = Duration.ofMinutes(1);
     private static final int MAX_NOTIFICATION_ATTEMPTS = 3;
     private static final int MAX_PREVIOUS_TOKENS = 10;
     private static final Pattern SAFE_ID_PATTERN = Pattern.compile("^[a-zA-Z0-9-]+$");
@@ -295,6 +300,9 @@ public class ESignatureWorkflowService {
         verifyWithin(requestPath, documentPath);
         try (InputStream inputStream = file.getInputStream()) {
             Files.copy(inputStream, documentPath, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException | RuntimeException e) {
+            discardUnsavedRequest(requestPath, documentPath, e);
+            throw e;
         }
 
         addAudit(
@@ -321,8 +329,23 @@ public class ESignatureWorkflowService {
                     Map.of("email", recipient.getEmail(), "name", recipient.getName()));
         }
 
-        saveWorkflow(workflow);
+        try {
+            saveWorkflow(workflow);
+        } catch (IOException | RuntimeException e) {
+            discardUnsavedRequest(requestPath, documentPath, e);
+            throw e;
+        }
         return toView(workflow);
+    }
+
+    /** Without metadata nobody can see or delete the document, for example after a full disk. */
+    private void discardUnsavedRequest(Path requestPath, Path documentPath, Exception cause) {
+        try {
+            Files.deleteIfExists(documentPath);
+            Files.deleteIfExists(requestPath);
+        } catch (IOException cleanupFailure) {
+            cause.addSuppressed(cleanupFailure);
+        }
     }
 
     void validateDraft(MultipartFile file, ESignatureCreateRequest request) throws IOException {
@@ -461,6 +484,10 @@ public class ESignatureWorkflowService {
                 .toList();
     }
 
+    /**
+     * Delivers due webhooks. The receiver is called without the request lock, because a slow or
+     * silent receiver would otherwise keep recipients from signing.
+     */
     public List<WebhookDelivery> processDueWebhooks(int requestedLimit, ActorContext actor)
             throws IOException {
         if (webhookService == null) {
@@ -476,28 +503,8 @@ public class ESignatureWorkflowService {
                     .noneMatch(delivery -> isWebhookDue(delivery, Instant.now()))) {
                 continue;
             }
-            withRequestLock(
-                    candidate.getId(),
-                    () -> {
-                        ESignatureWorkflow workflow = loadWorkflow(candidate.getId());
-                        Instant now = Instant.now();
-                        boolean changed = false;
-                        for (WebhookDelivery delivery : workflow.getWebhookDeliveries()) {
-                            if (processed.size() >= limit) {
-                                break;
-                            }
-                            if (!isWebhookDue(delivery, now)) {
-                                continue;
-                            }
-                            attemptWebhook(workflow, delivery, now);
-                            processed.add(delivery);
-                            changed = true;
-                        }
-                        if (changed) {
-                            saveActivity(workflow);
-                        }
-                        return null;
-                    });
+            deliverDueWebhooks(
+                    candidate.getId(), delivery -> true, limit - processed.size(), processed);
             if (processed.size() >= limit) {
                 break;
             }
@@ -510,28 +517,112 @@ public class ESignatureWorkflowService {
         if (webhookService == null) {
             return List.of();
         }
+        Set<String> failed =
+                withRequestLock(
+                        requestId,
+                        () -> {
+                            ESignatureWorkflow workflow = loadWorkflow(requestId);
+                            ensureOwnedBy(workflow, actor);
+                            Instant now = Instant.now();
+                            Set<String> ids = new HashSet<>();
+                            for (WebhookDelivery delivery : workflow.getWebhookDeliveries()) {
+                                if (delivery.getStatus() != WebhookDeliveryStatus.FAILED) {
+                                    continue;
+                                }
+                                delivery.setStatus(WebhookDeliveryStatus.RETRYING);
+                                delivery.setAttemptCount(0);
+                                delivery.setNextAttemptAt(now);
+                                delivery.setLastError(null);
+                                ids.add(delivery.getId());
+                            }
+                            saveActivity(workflow);
+                            return ids;
+                        });
+        List<WebhookDelivery> retried = new ArrayList<>();
+        deliverDueWebhooks(
+                requestId, delivery -> failed.contains(delivery.getId()), failed.size(), retried);
+        return retried;
+    }
+
+    private void deliverDueWebhooks(
+            String requestId,
+            Predicate<WebhookDelivery> filter,
+            int limit,
+            List<WebhookDelivery> processed)
+            throws IOException {
+        for (int count = 0; count < limit; count++) {
+            WebhookAttempt attempt = claimWebhook(requestId, filter);
+            if (attempt == null) {
+                return;
+            }
+            ESignatureWebhookService.DeliveryResult result =
+                    webhookService.deliver(
+                            attempt.callbackUrl(),
+                            attempt.delivery().getEventId(),
+                            attempt.delivery().getPayload());
+            WebhookDelivery recorded = recordWebhookAttempt(requestId, attempt, result);
+            if (recorded != null) {
+                processed.add(recorded);
+            }
+            if (result.statusCode() == null && !result.delivered()) {
+                // No answer at all: leave the other events of this request for the next run, so
+                // that one silent receiver does not hold up everyone else's.
+                return;
+            }
+        }
+    }
+
+    /**
+     * Reserves the next due delivery by moving its next attempt past the longest possible call. No
+     * other run sends it meanwhile, and it becomes due again if this process stops.
+     */
+    private WebhookAttempt claimWebhook(String requestId, Predicate<WebhookDelivery> filter)
+            throws IOException {
         return withRequestLock(
                 requestId,
                 () -> {
-                    ESignatureWorkflow workflow = loadWorkflow(requestId);
-                    ensureOwnedBy(workflow, actor);
-                    Instant now = Instant.now();
-                    List<WebhookDelivery> retried = new ArrayList<>();
-                    for (WebhookDelivery delivery : workflow.getWebhookDeliveries()) {
-                        if (delivery.getStatus() != WebhookDeliveryStatus.FAILED) {
-                            continue;
-                        }
-                        delivery.setStatus(WebhookDeliveryStatus.RETRYING);
-                        delivery.setAttemptCount(0);
-                        delivery.setNextAttemptAt(now);
-                        delivery.setLastError(null);
-                        attemptWebhook(workflow, delivery, now);
-                        retried.add(delivery);
+                    if (!Files.exists(metadataPath(requestId))) {
+                        return null;
                     }
-                    saveActivity(workflow);
-                    return retried;
+                    ESignatureWorkflow workflow = loadWorkflow(requestId);
+                    Instant now = Instant.now();
+                    for (WebhookDelivery delivery : workflow.getWebhookDeliveries()) {
+                        if (isWebhookDue(delivery, now) && filter.test(delivery)) {
+                            delivery.setNextAttemptAt(now.plus(WEBHOOK_CLAIM_DURATION));
+                            saveActivity(workflow);
+                            return new WebhookAttempt(workflow.getCallbackUrl(), delivery, now);
+                        }
+                    }
+                    return null;
                 });
     }
+
+    /** Returns the stored delivery, or null when the request was deleted during the call. */
+    private WebhookDelivery recordWebhookAttempt(
+            String requestId,
+            WebhookAttempt attempt,
+            ESignatureWebhookService.DeliveryResult result)
+            throws IOException {
+        return withRequestLock(
+                requestId,
+                () -> {
+                    if (!Files.exists(metadataPath(requestId))) {
+                        return null;
+                    }
+                    ESignatureWorkflow workflow = loadWorkflow(requestId);
+                    for (WebhookDelivery delivery : workflow.getWebhookDeliveries()) {
+                        if (delivery.getId().equals(attempt.delivery().getId())) {
+                            applyWebhookResult(delivery, result, attempt.attemptedAt());
+                            saveActivity(workflow);
+                            return delivery;
+                        }
+                    }
+                    return null;
+                });
+    }
+
+    private record WebhookAttempt(
+            String callbackUrl, WebhookDelivery delivery, Instant attemptedAt) {}
 
     @Scheduled(fixedDelay = 60_000, initialDelay = 60_000)
     public void processWebhookOutbox() {
@@ -573,6 +664,8 @@ public class ESignatureWorkflowService {
         Instant now = Instant.now();
         if (StringUtils.hasText(request.getPublicBaseUrl())) {
             workflow.setPublicBaseUrl(request.getPublicBaseUrl());
+        } else if (!StringUtils.hasText(workflow.getPublicBaseUrl())) {
+            workflow.setPublicBaseUrl(request.getCallBaseUrl());
         }
         if (StringUtils.hasText(request.getMessage())) {
             workflow.setMessage(request.getMessage());
@@ -626,11 +719,11 @@ public class ESignatureWorkflowService {
         return actionResponse(workflow, notifications);
     }
 
-    public List<ESignatureDueReminder> getDueReminders() throws IOException {
+    public List<ESignatureDueReminder> getDueReminders(ActorContext actor) throws IOException {
         Instant now = Instant.now();
         List<ESignatureDueReminder> dueReminders = new ArrayList<>();
         for (ESignatureWorkflow workflow : listWorkflows()) {
-            if (!isActiveWorkflow(workflow)) {
+            if (!isOwnedBy(workflow, actor) || !isActiveWorkflow(workflow)) {
                 continue;
             }
             for (SigningRecipient recipient : recipientsToNotify(workflow, List.of(), true)) {
@@ -657,7 +750,10 @@ public class ESignatureWorkflowService {
         ActorContext sender = actorOrSystem(actor);
         List<ESignatureNotification> notifications = new ArrayList<>();
         for (ESignatureWorkflow candidate : listWorkflows()) {
-            if (!isActiveWorkflow(candidate) || !candidate.isRemindersEnabled()) {
+            // The notifications carry signing links, so only the owner may have them.
+            if (!isOwnedBy(candidate, sender)
+                    || !isActiveWorkflow(candidate)
+                    || !candidate.isRemindersEnabled()) {
                 continue;
             }
             withRequestLock(
@@ -722,6 +818,10 @@ public class ESignatureWorkflowService {
     private List<ESignatureNotification> issueReminders(
             ESignatureWorkflow workflow, ESignatureReminderRequest request, ActorContext actor) {
         Instant now = Instant.now();
+        String publicBaseUrl =
+                StringUtils.hasText(request.getPublicBaseUrl())
+                        ? request.getPublicBaseUrl()
+                        : defaultIfBlank(workflow.getPublicBaseUrl(), request.getCallBaseUrl());
         List<ESignatureNotification> notifications = new ArrayList<>();
         for (SigningRecipient recipient :
                 recipientsToNotify(workflow, request.getRecipientIds(), true)) {
@@ -735,7 +835,7 @@ public class ESignatureWorkflowService {
                     createNotification(
                             workflow,
                             recipient,
-                            request.getPublicBaseUrl(),
+                            publicBaseUrl,
                             request.getMessage(),
                             false,
                             "signature-reminder"));
@@ -1348,15 +1448,21 @@ public class ESignatureWorkflowService {
         }
         List<ESignatureWorkflow> workflows = new ArrayList<>(stored.size());
         for (ESignatureWorkflow workflow : stored) {
-            workflows.add(expireIfNeeded(workflow));
+            try {
+                workflows.add(expireIfNeeded(workflow));
+            } catch (IOException | RuntimeException e) {
+                log.warn("Failed to expire e-signature workflow {}", workflow.getId(), e);
+                workflows.add(workflow);
+            }
         }
         return workflows;
     }
 
+    /** One damaged or newer request must not take the others down with it. */
     private ESignatureWorkflow tryReadWorkflow(Path metadataPath) {
         try {
             return readWorkflow(metadataPath);
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             log.warn("Failed to read e-signature workflow metadata at {}", metadataPath, e);
             return null;
         }
@@ -1391,8 +1497,8 @@ public class ESignatureWorkflowService {
                 workflow.getUpdatedAt() == null ? Instant.now() : workflow.getUpdatedAt());
         Path metadataPath = metadataPath(workflow.getId());
         Path tempFile = Files.createTempFile(requestPath(workflow.getId()), "metadata-", ".tmp");
-        Files.write(tempFile, objectMapper.writeValueAsBytes(workflow));
         try {
+            Files.write(tempFile, objectMapper.writeValueAsBytes(workflow));
             Files.move(
                     tempFile,
                     metadataPath,
@@ -2197,11 +2303,10 @@ public class ESignatureWorkflowService {
                         || !delivery.getNextAttemptAt().isAfter(now));
     }
 
-    private void attemptWebhook(
-            ESignatureWorkflow workflow, WebhookDelivery delivery, Instant attemptedAt) {
-        ESignatureWebhookService.DeliveryResult result =
-                webhookService.deliver(
-                        workflow.getCallbackUrl(), delivery.getEventId(), delivery.getPayload());
+    private void applyWebhookResult(
+            WebhookDelivery delivery,
+            ESignatureWebhookService.DeliveryResult result,
+            Instant attemptedAt) {
         delivery.setAttemptCount(delivery.getAttemptCount() + 1);
         delivery.setLastAttemptAt(attemptedAt);
         delivery.setLastStatusCode(result.statusCode());

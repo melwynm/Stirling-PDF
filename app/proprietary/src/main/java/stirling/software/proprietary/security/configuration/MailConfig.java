@@ -62,6 +62,12 @@ public class MailConfig {
         // Retrieves the JavaMail properties to configure additional SMTP parameters
         Properties props = mailSender.getJavaMailProperties();
 
+        // Without these a mail server that stops answering blocks its caller for good, and signing
+        // waits for its notifications
+        props.put("mail.smtp.connectiontimeout", "10000");
+        props.put("mail.smtp.timeout", "20000");
+        props.put("mail.smtp.writetimeout", "20000");
+
         // Only enable SMTP authentication if credentials are provided
         if (hasCredentials) {
             props.put("mail.smtp.auth", "true");

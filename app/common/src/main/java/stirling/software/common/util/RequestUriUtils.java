@@ -7,6 +7,20 @@ import org.springframework.web.util.UriUtils;
 
 public class RequestUriUtils {
 
+    /** Signing links carry a bearer token in the path. */
+    private static final Pattern SIGNING_TOKEN =
+            Pattern.compile("(/e-sign/recipients/|/sign-request/)[^/]+");
+
+    /**
+     * Replaces the token of a signing link, so that the address can go into logs and metrics.
+     * Anyone who holds the token can sign as the recipient.
+     */
+    public static String maskSigningToken(String requestURI) {
+        return requestURI == null
+                ? null
+                : SIGNING_TOKEN.matcher(requestURI).replaceAll("$1{token}");
+    }
+
     // The phone's two mobile-scanner calls, matched exactly so only a bare session id passes
     private static final Pattern MOBILE_SCANNER_PHONE_PATTERN =
             Pattern.compile("^/api/v1/mobile-scanner/(validate-session|upload)/[A-Za-z0-9-]+$");
@@ -129,8 +143,7 @@ public class RequestUriUtils {
      * address is not mistaken for a page.
      */
     public static boolean isAppPage(String contextPath, String requestURI) {
-        return requestURI != null
-                && isFrontendRoute("", normalizeUri(contextPath, requestURI));
+        return requestURI != null && isFrontendRoute("", normalizeUri(contextPath, requestURI));
     }
 
     public static boolean isTrackableResource(String requestURI) {

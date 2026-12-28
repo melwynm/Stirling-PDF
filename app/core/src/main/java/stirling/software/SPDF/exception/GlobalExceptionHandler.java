@@ -35,6 +35,7 @@ import lombok.extern.slf4j.Slf4j;
 import stirling.software.common.util.ExceptionUtils;
 import stirling.software.common.util.ExceptionUtils.*;
 import stirling.software.common.util.RegexPatternUtils;
+import stirling.software.common.util.RequestUriUtils;
 
 import tools.jackson.databind.ObjectMapper;
 
@@ -195,6 +196,11 @@ public class GlobalExceptionHandler {
         return problemDetail;
     }
 
+    /** The address of the request as it may appear in the log. */
+    private static String logPath(HttpServletRequest request) {
+        return RequestUriUtils.maskSigningToken(request.getRequestURI());
+    }
+
     /**
      * Checks whether the given IOException indicates that the client disconnected before the
      * response could be written (broken pipe, connection reset, etc.). When this happens there is
@@ -277,10 +283,9 @@ public class GlobalExceptionHandler {
                 errorCode != null
                         ? String.format(
                                 "%s error at %s: %s (%s)",
-                                category, request.getRequestURI(), ex.getMessage(), errorCode)
+                                category, logPath(request), ex.getMessage(), errorCode)
                         : String.format(
-                                "%s error at %s: %s",
-                                category, request.getRequestURI(), ex.getMessage());
+                                "%s error at %s: %s", category, logPath(request), ex.getMessage());
 
         switch (level.toLowerCase()) {
             case "warn" -> log.warn(message);
@@ -539,7 +544,7 @@ public class GlobalExceptionHandler {
             MethodArgumentNotValidException ex, HttpServletRequest request) {
         log.warn(
                 "Bean validation error at {}: {} field errors",
-                request.getRequestURI(),
+                logPath(request),
                 ex.getBindingResult().getErrorCount());
 
         List<String> errors =
@@ -589,7 +594,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MissingServletRequestParameterException.class)
     public ResponseEntity<ProblemDetail> handleMissingParameter(
             MissingServletRequestParameterException ex, HttpServletRequest request) {
-        log.warn("Missing parameter at {}: {}", request.getRequestURI(), ex.getParameterName());
+        log.warn("Missing parameter at {}: {}", logPath(request), ex.getParameterName());
 
         String message =
                 getLocalizedMessage(
@@ -641,7 +646,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MissingServletRequestPartException.class)
     public ResponseEntity<ProblemDetail> handleMissingPart(
             MissingServletRequestPartException ex, HttpServletRequest request) {
-        log.warn("Missing file part at {}: {}", request.getRequestURI(), ex.getRequestPartName());
+        log.warn("Missing file part at {}: {}", logPath(request), ex.getRequestPartName());
 
         String message =
                 getLocalizedMessage(
@@ -689,7 +694,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ProblemDetail> handleMaxUploadSize(
             MaxUploadSizeExceededException ex, HttpServletRequest request) {
-        log.warn("File upload size exceeded at {}", request.getRequestURI());
+        log.warn("File upload size exceeded at {}", logPath(request));
 
         long maxSize = ex.getMaxUploadSize();
         String message =
@@ -746,10 +751,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ResponseEntity<ProblemDetail> handleMethodNotSupported(
             HttpRequestMethodNotSupportedException ex, HttpServletRequest request) {
-        log.warn(
-                "Method not supported at {}: {} not allowed",
-                request.getRequestURI(),
-                ex.getMethod());
+        log.warn("Method not supported at {}: {} not allowed", logPath(request), ex.getMethod());
 
         String message =
                 getLocalizedMessage(
@@ -801,8 +803,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
     public ResponseEntity<ProblemDetail> handleMediaTypeNotSupported(
             HttpMediaTypeNotSupportedException ex, HttpServletRequest request) {
-        log.warn(
-                "Media type not supported at {}: {}", request.getRequestURI(), ex.getContentType());
+        log.warn("Media type not supported at {}: {}", logPath(request), ex.getContentType());
 
         String message =
                 getLocalizedMessage(
@@ -862,7 +863,7 @@ public class GlobalExceptionHandler {
 
         log.warn(
                 "Media type not acceptable at {}: client accepts {}, server supports {}",
-                request.getRequestURI(),
+                logPath(request),
                 request.getHeader("Accept"),
                 ex.getSupportedMediaTypes());
 
@@ -911,7 +912,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ProblemDetail> handleMessageNotReadable(
             HttpMessageNotReadableException ex, HttpServletRequest request) {
-        log.warn("Malformed request body at {}: {}", request.getRequestURI(), ex.getMessage());
+        log.warn("Malformed request body at {}: {}", logPath(request), ex.getMessage());
 
         String message =
                 getLocalizedMessage(
@@ -980,7 +981,7 @@ public class GlobalExceptionHandler {
 
     private ResponseEntity<ProblemDetail> notFound(
             String method, String url, HttpServletRequest request) {
-        log.warn("Endpoint not found: {} {}", method, url);
+        log.warn("Endpoint not found: {} {}", method, RequestUriUtils.maskSigningToken(url));
 
         String message =
                 getLocalizedMessage(
@@ -1025,7 +1026,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ProblemDetail> handleIllegalArgument(
             IllegalArgumentException ex, HttpServletRequest request) {
-        log.warn("Invalid argument at {}: {}", request.getRequestURI(), ex.getMessage());
+        log.warn("Invalid argument at {}: {}", logPath(request), ex.getMessage());
 
         String title =
                 getLocalizedMessage(
@@ -1089,10 +1090,9 @@ public class GlobalExceptionHandler {
             coded.getProperties().forEach(problemDetail::setProperty);
         }
         if (status.is5xxServerError()) {
-            log.error("Request failed at {}: {}", request.getRequestURI(), detail, ex);
+            log.error("Request failed at {}: {}", logPath(request), detail, ex);
         } else {
-            log.debug(
-                    "Request rejected at {} with {}: {}", request.getRequestURI(), status, detail);
+            log.debug("Request rejected at {} with {}: {}", logPath(request), status, detail);
         }
         return ResponseEntity.status(status).contentType(PROBLEM_JSON).body(problemDetail);
     }
@@ -1136,11 +1136,7 @@ public class GlobalExceptionHandler {
         }
 
         // Not a wrapped exception - treat as unexpected error
-        log.error(
-                "Unexpected RuntimeException at {}: {}",
-                request.getRequestURI(),
-                ex.getMessage(),
-                ex);
+        log.error("Unexpected RuntimeException at {}: {}", logPath(request), ex.getMessage(), ex);
 
         String userMessage =
                 getLocalizedMessage(
@@ -1200,13 +1196,12 @@ public class GlobalExceptionHandler {
         // response Content-Type may already be committed (e.g. image/png) and
         // the client is gone anyway. Log at WARN and return an empty body.
         if (isClientDisconnectException(ex)) {
-            log.warn("Client disconnected at {}: {}", request.getRequestURI(), ex.getMessage());
+            log.warn("Client disconnected at {}: {}", logPath(request), ex.getMessage());
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
         }
 
         // Check if this is a PDF-specific error and wrap it appropriately
-        IOException processedException =
-                ExceptionUtils.handlePdfException(ex, request.getRequestURI());
+        IOException processedException = ExceptionUtils.handlePdfException(ex, logPath(request));
 
         // If it was wrapped as a specific PDF exception, the more specific handler will catch it on
         // retry
@@ -1216,11 +1211,7 @@ public class GlobalExceptionHandler {
 
         // Check if this is a NoSuchFileException (temp file was deleted prematurely)
         if (ex instanceof java.nio.file.NoSuchFileException) {
-            log.error(
-                    "Temporary file not found at {}: {}",
-                    request.getRequestURI(),
-                    ex.getMessage(),
-                    ex);
+            log.error("Temporary file not found at {}: {}", logPath(request), ex.getMessage(), ex);
 
             String message =
                     getLocalizedMessage(
@@ -1242,7 +1233,7 @@ public class GlobalExceptionHandler {
             return new ResponseEntity<>(problemDetail, HttpStatus.INTERNAL_SERVER_ERROR);
         }
 
-        log.error("IO error at {}: {}", request.getRequestURI(), ex.getMessage(), ex);
+        log.error("IO error at {}: {}", logPath(request), ex.getMessage(), ex);
 
         String message =
                 getLocalizedMessage(
@@ -1287,7 +1278,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ProblemDetail> handleGenericException(
             Exception ex, HttpServletRequest request, HttpServletResponse response) {
-        log.error("Unexpected error at {}: {}", request.getRequestURI(), ex.getMessage(), ex);
+        log.error("Unexpected error at {}: {}", logPath(request), ex.getMessage(), ex);
 
         // If response is already committed (e.g., during streaming), we can't send an error
         // response
@@ -1295,7 +1286,7 @@ public class GlobalExceptionHandler {
         if (response.isCommitted()) {
             log.warn(
                     "Cannot send error response because response is already committed for URI: {}",
-                    request.getRequestURI());
+                    logPath(request));
             return null; // Spring will handle gracefully
         }
 

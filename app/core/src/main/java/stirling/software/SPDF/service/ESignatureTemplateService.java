@@ -199,6 +199,7 @@ public class ESignatureTemplateService {
                 if (bulkRequest.isSendImmediately()) {
                     ESignatureSendRequest send = new ESignatureSendRequest();
                     send.setPublicBaseUrl(bulkRequest.getPublicBaseUrl());
+                    send.setCallBaseUrl(bulkRequest.getCallBaseUrl());
                     result.setAction(workflowService.sendRequest(request.getId(), send, actor));
                     result.setRequest(result.getAction().getRequest());
                 }
