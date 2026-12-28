@@ -4453,6 +4453,37 @@ uploadSuccess = "Upload Successful!"
 uploadSuccessMessage = "Your images have been transferred."
 validating = "Validating session..."
 
+[mobileSign]
+clear = "Clear"
+drawingArea = "Signature drawing area"
+invalidSession = "Session expired"
+invalidSessionMessage = "This QR code is no longer valid. Open the Sign tool on your computer and scan the new code."
+penSizeLabel = "Pen size"
+send = "Send to computer"
+sendError = "Could not send the signature. Check the connection and try again."
+sent = "Signature sent"
+sentMessage = "Your signature is on your computer and you can close this page. To send another one, scan a new code."
+tabsLabel = "Signature source"
+undo = "Undo"
+validating = "Checking session…"
+
+[mobileSign.photo]
+fromGallery = "From gallery"
+hint = "Photograph a signature on white paper, or choose an existing image."
+invalidType = "Please choose an image file."
+previewAlt = "Signature"
+takePhoto = "Take a photo"
+
+[mobileSign.tab]
+draw = "Draw"
+photo = "Photo"
+type = "Type"
+
+[mobileSign.type]
+font = "Font"
+placeholder = "Your name"
+previewPlaceholder = "Signature preview"
+
 [mobileUpload]
 connected = "Mobile device connected"
 description = "Scan to upload photos. Images auto-convert to PDF."
@@ -6906,6 +6937,7 @@ label = "Upload signature image"
 placeholder = "Select image file"
 processing = "Processing image..."
 removeBackground = "Remove white background (make transparent)"
+previewAlt = "Current image signature"
 
 [sign.instructions]
 canvas = "After drawing your signature in the canvas, close the modal then click anywhere on the PDF to place it."
@@ -6916,6 +6948,17 @@ resumeHint = "Resume placement to click and add your signature."
 saved = "Select a saved signature above, then click anywhere on the PDF to place it."
 text = "After entering your name above, click anywhere on the PDF to place your signature."
 title = "How to add signature"
+
+[sign.mobile]
+createFromPhone = "Sign on your phone"
+description = "Scan this QR code with your phone or tablet, create your signature, and it will appear here automatically."
+error = "Connection Error"
+expiryWarning = "QR Code Expiring Soon"
+expiryWarningMessage = "This QR code will expire in {{seconds}} seconds. A new code will be generated automatically."
+instructions = "Open the camera app on your phone and scan this code. Keep this window open while you sign."
+pollingError = "Error checking for the signature"
+sessionCreateError = "Failed to create session"
+title = "Sign on your phone"
 
 [sign.mode]
 move = "Move Signature"

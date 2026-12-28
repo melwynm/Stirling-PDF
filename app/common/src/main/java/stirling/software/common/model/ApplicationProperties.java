@@ -631,6 +631,8 @@ public class ApplicationProperties {
 
         // 'https://app.example.com'). If not set, falls back to backendUrl.
         private boolean enableMobileScanner = false; // Enable mobile phone QR code upload feature
+        private boolean enableMobileSignature =
+                false; // Enable creating a signature on a phone (QR code in the Sign tool)
         private MobileScannerSettings mobileScannerSettings = new MobileScannerSettings();
 
         @Data
@@ -639,6 +641,11 @@ public class ApplicationProperties {
             private String imageResolution = "full"; // Options: "full", "reduced"
             private String pageFormat = "A4"; // Options: "keep", "A4", "letter"
             private boolean stretchToFit = false; // Whether to stretch image to fill page
+        }
+
+        /** The phone upload sessions serve both the scanner and signatures made on a phone. */
+        public boolean isMobileTransferEnabled() {
+            return this.enableMobileScanner || this.enableMobileSignature;
         }
 
         public boolean isAnalyticsEnabled() {
