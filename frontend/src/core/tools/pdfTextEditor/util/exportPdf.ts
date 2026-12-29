@@ -3,6 +3,7 @@ import { applyStructureEdits } from "@app/tools/pdfTextEditor/pdfdoc/passes/appl
 import { repairStructure } from "@app/tools/pdfTextEditor/pdfdoc/passes/repairStructure";
 import { restoreResources } from "@app/tools/pdfTextEditor/pdfdoc/passes/restoreResources";
 import { preserveShadings } from "@app/tools/pdfTextEditor/pdfdoc/passes/preserveShadings";
+import { readGraphicsStates } from "@app/tools/pdfTextEditor/pdfium/graphicsStates";
 import { PdfiumSave } from "@app/tools/pdfTextEditor/pdfium/PdfiumSave";
 import {
   assertIncrementalAppend,
@@ -86,6 +87,7 @@ async function serializeEdits(
       try {
         const repaired = await repair(bytes, doc.openedBytes, {
           pages: regenerated,
+          graphicsStates: (index: number) => readGraphicsStates(doc, index),
         });
         if (repaired && (!incremental || repaired.length >= bytes.length)) {
           bytes = repaired;

@@ -1,6 +1,11 @@
 import i18n from "i18next";
 import type { Command } from "@app/tools/pdfTextEditor/commands/Command";
 import type { EditorDocument } from "@app/tools/pdfTextEditor/model/EditorDocument";
+import {
+  capturePageObjects,
+  restorePageObjects,
+  type PageObjects,
+} from "@app/tools/pdfTextEditor/pdfium/pageObjects";
 import { PdfiumTextWriter } from "@app/tools/pdfTextEditor/pdfium/PdfiumTextWriter";
 import {
   sampleBackground,
@@ -164,6 +169,17 @@ export class EditTextCommand implements Command {
     prev: RunModelSnapshot;
   } | null = null;
 
+  /**
+   * The page and run as this edit found them. Null when some of the run's
+   * objects live in a form, where PDFium can't put an object back.
+   */
+  private before: {
+    objects: PageObjects;
+    model: RunModelSnapshot;
+    containerPtr: number;
+    coverRectPtr: number;
+  } | null = null;
+
   constructor(opts: { pageIndex: number; runId: string; nextText: string }) {
     this.pageIndex = opts.pageIndex;
     this.runId = opts.runId;
@@ -187,6 +203,8 @@ export class EditTextCommand implements Command {
         return;
       }
     }
+
+    this.before = this.captureBefore(doc, page, run);
 
     const alreadyBase14 = /^base14:/.test(run.fontId);
     // Invisible OCR text over a scan: rewrite the whole run visibly so the
@@ -346,6 +364,8 @@ export class EditTextCommand implements Command {
     if (!needsOverlay) {
       const restoreText = run.text;
       const restoreBounds = run.bounds;
+      const { pdfiumObjPtr } = run;
+      const widthBefore = objWidth(doc.module, pdfiumObjPtr);
       run.text = this.nextText;
       run.dirty = true;
       page.markDirty();
@@ -356,6 +376,13 @@ export class EditTextCommand implements Command {
       // take the overlay path, which resolves charcodes and validates the emit.
       run.text = restoreText;
       run.bounds = restoreBounds;
+      if (this.nextText.length > 0) {
+        setObjText(doc.module, pdfiumObjPtr, restoreText);
+        const width = objWidth(doc.module, pdfiumObjPtr);
+        // Not even its own text could be written back, so the object is spent
+        // and undo has to write the text afresh.
+        if (Math.abs(width - widthBefore) > 0.01) this.before = null;
+      }
     }
 
     this.overlaid = true;
@@ -618,6 +645,96 @@ export class EditTextCommand implements Command {
     }
   }
 
+  private captureBefore(
+    doc: EditorDocument,
+    page: Page,
+    run: TextRun,
+  ): typeof this.before {
+    const containers = [...collectContainersByPtr(run).values()];
+    if (run.containerPtr || containers.some((ptr) => ptr !== 0)) return null;
+    const objects = capturePageObjects(
+      doc.module,
+      page.pagePtr,
+      collectMemberPtrs(run),
+    );
+    return (
+      objects && {
+        objects,
+        model: snapshotRunModel(run),
+        containerPtr: run.containerPtr,
+        coverRectPtr: run.coverRectPtr,
+      }
+    );
+  }
+
+  /** False for an edit that only rewrote the text of the run's one object. */
+  private replacedObjects(): boolean {
+    return (
+      this.overlaid ||
+      this.lineEdit !== null ||
+      this.paragraphPlan !== null ||
+      this.partialPlan !== null
+    );
+  }
+
+  /** Text this edit wrote into objects it kept, as it was before. */
+  private restoreModifiedTexts(m: EditorDocument["module"]): void {
+    const restore = (
+      plan: PartialEditPlan,
+      ptrs: number[],
+      texts: string[],
+    ) => {
+      for (const op of plan.ops) {
+        if (op.type !== "modify" || op.subRunIdx === undefined) continue;
+        setObjText(m, ptrs[op.subRunIdx], texts[op.subRunIdx] ?? "");
+      }
+    };
+    if (this.partialPlan) {
+      restore(
+        this.partialPlan,
+        this.prevMergedFromPtrs,
+        this.prevMergedFromTexts,
+      );
+    }
+    for (const { plan, slotIdx } of this.paragraphPlan?.perSlot ?? []) {
+      const slot = this.prevParagraphSlots[slotIdx];
+      if (plan) restore(plan, slot.mergedFromPtrs, slot.mergedFromTexts);
+    }
+  }
+
+  // Re-emitting the old text looks the same but is made of new objects, which
+  // the earlier steps in the history know nothing about: undoing those then
+  // removed nothing and left letters behind.
+  private revertExactly(doc: EditorDocument, page: Page, run: TextRun): void {
+    const { objects, model, containerPtr, coverRectPtr } = this.before!;
+    restorePageObjects(doc.module, page.pagePtr, objects);
+    this.restoreModifiedTexts(doc.module);
+    restoreRunModel(run, model);
+    run.containerPtr = containerPtr;
+    run.coverRectPtr = coverRectPtr;
+    if (this.scanSource) {
+      run.fill = this.scanSource.fill;
+      run.fontSize = this.scanSource.fontSize;
+      run.renderMode = RENDER_MODE_INVISIBLE;
+      this.scanSource = null;
+    }
+    run.text = this.prevText ?? "";
+    run.dirty = true;
+
+    this.before = null;
+    this.overlaid = false;
+    this.lineEdit = null;
+    this.paragraphPlan = null;
+    this.partialPlan = null;
+    this.createdPtrs = [];
+    this.paragraphInsertedPtrs = [];
+    this.partialInsertedPtrs = [];
+    this.coverRectPtr = 0;
+    this.newTextPtr = 0;
+    page.markDirty();
+    page.markNeedsGenerate();
+  }
+
   revert(doc: EditorDocument): void {
     const page = doc.page(this.pageIndex);
     const run = page.findRun(this.runId);
@@ -627,6 +744,10 @@ export class EditTextCommand implements Command {
       return;
     }
     this.assertSingleRevertPath();
+    if (this.before && this.replacedObjects()) {
+      this.revertExactly(doc, page, run);
+      return;
+    }
     const m = doc.module;
 
     // Paragraph line add/remove revert: move matched lines back to their
@@ -1712,6 +1833,20 @@ function restoreRunModel(run: TextRun, snap: RunModelSnapshot): void {
   run.fontId = snap.fontId;
   run.fontSubset = snap.fontSubset;
   run.pdfiumObjPtr = snap.pdfiumObjPtr;
+}
+
+function objWidth(m: EditorDocument["module"], ptr: number): number {
+  const buf = m.pdfium.wasmExports.malloc(16);
+  try {
+    if (!m.FPDFPageObj_GetBounds(ptr, buf, buf + 4, buf + 8, buf + 12)) {
+      return 0;
+    }
+    return (
+      m.pdfium.getValue(buf + 8, "float") - m.pdfium.getValue(buf, "float")
+    );
+  } finally {
+    m.pdfium.wasmExports.free(buf);
+  }
 }
 
 /** LCS over lines: maps next-line index -> matched prev-line index. */

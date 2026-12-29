@@ -341,6 +341,7 @@ export function PageStage() {
               store.selection.clear();
             }}
             data-testid="pdf-editor-pages"
+            data-placing={state.mode === "select" ? undefined : ""}
           >
             <Stack gap={isMobile ? "sm" : "lg"} align="center">
               {state.pages.map((page) =>

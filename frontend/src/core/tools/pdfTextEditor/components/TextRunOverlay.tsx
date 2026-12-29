@@ -42,6 +42,10 @@ import {
   resetTextMetricsCache,
 } from "@app/tools/pdfTextEditor/util/textMetrics";
 import { MIN_WRAP_WIDTH_EM } from "@app/tools/pdfTextEditor/commands/ReflowWrapCommand";
+import {
+  edgeZoneAt,
+  type EdgeZone,
+} from "@app/tools/pdfTextEditor/util/edgeZone";
 import "@app/tools/pdfTextEditor/components/TextRunOverlay.css";
 
 const RENDER_MODE_INVISIBLE = 3;
@@ -314,39 +318,6 @@ interface TextRunOverlayProps {
   onWrap?: (maxWidthPt: number) => void;
   /** Fires when the user drags the right edge to a new width, in PDF points. */
   onResize?: (widthPt: number) => void;
-}
-
-/**
- * Which gesture the pointer is over: the frame, the right edge, or the text
- * interior. The right edge re-wraps the run to a new width; the rest of the
- * frame moves it.
- */
-type EdgeZone = "move" | "resize" | null;
-
-/** Grab band around the box, in CSS px. Matches the visible ring's reach. */
-const EDGE_PX = 7;
-
-/**
- * Classify a pointer position against the run's own box.
- *
- * The box is contentEditable, so handles cannot be child elements without
- * becoming editable content. Hit-testing the border band instead gives the
- * same affordance with no DOM inside the editable region.
- */
-function edgeZoneAt(
-  el: HTMLElement,
-  clientX: number,
-  clientY: number,
-  canResize: boolean,
-): EdgeZone {
-  const r = el.getBoundingClientRect();
-  const nearLeft = clientX - r.left <= EDGE_PX;
-  const nearRight = r.right - clientX <= EDGE_PX;
-  const nearTop = clientY - r.top <= EDGE_PX;
-  const nearBottom = r.bottom - clientY <= EDGE_PX;
-  if (canResize && nearRight && !nearTop && !nearBottom) return "resize";
-  if (nearTop || nearBottom || nearLeft || nearRight) return "move";
-  return null;
 }
 
 /** One editable HTML element per PDF text run. */
@@ -852,7 +823,7 @@ export function TextRunOverlay({
         // Locked runs are inert: no select, no drag, no edit.
         if (run.locked) return;
         const zone = edgeZoneAt(
-          e.currentTarget,
+          e.currentTarget.getBoundingClientRect(),
           e.clientX,
           e.clientY,
           canResize,
@@ -1041,7 +1012,12 @@ export function TextRunOverlay({
         if (run.locked || dragging) return;
         if (resizeWidthPx !== null) return;
         setEdgeZone(
-          edgeZoneAt(e.currentTarget, e.clientX, e.clientY, canResize),
+          edgeZoneAt(
+            e.currentTarget.getBoundingClientRect(),
+            e.clientX,
+            e.clientY,
+            canResize,
+          ),
         );
       }}
       style={{

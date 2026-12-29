@@ -8,6 +8,16 @@
   translate: -2px -2px;
 }
 
+/* While new text or a table is being placed, a click belongs to the page: text
+   under the pointer would take the focus, and the typing with it. */
+[data-placing] {
+  cursor: crosshair;
+}
+
+[data-placing] .pdf-editor-run {
+  pointer-events: none;
+}
+
 .pdf-editor-run.is-pristine,
 .pdf-editor-run.is-pristine * {
   color: transparent !important;

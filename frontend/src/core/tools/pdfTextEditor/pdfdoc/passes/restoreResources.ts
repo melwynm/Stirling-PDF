@@ -7,7 +7,8 @@
  * lived in an untouched stream lost it on the first edit elsewhere.
  *
  * Every name the saved content uses but the saved resources lack is copied,
- * with everything it refers to, from the file as it was opened.
+ * with everything it refers to, from the file as it was opened. A graphics
+ * state PDFium itself named isn't in that file; the caller can supply those.
  */
 import { fromLatin1, toLatin1 } from "@app/tools/pdfTextEditor/pdfdoc/bytes";
 import {
@@ -119,11 +120,18 @@ class ObjectCopier {
   }
 }
 
-/** Returns null when no page is missing a resource the opened file can supply. */
+export interface RestoreOptions {
+  /** Page indices whose content was regenerated. */
+  pages: number[];
+  /** Definitions of the graphics states PDFium named on a page, by name. */
+  graphicsStates?: (pageIndex: number) => Promise<Map<string, string>>;
+}
+
+/** Returns null when no page is missing a resource that can be supplied. */
 export async function restoreResources(
   savedBytes: Uint8Array,
   originalBytes: Uint8Array,
-  options: { pages: number[] },
+  options: RestoreOptions,
 ): Promise<Uint8Array | null> {
   const saved = await RawPdf.parse(savedBytes);
   if (!saved || saved.encrypted) return null;
@@ -141,26 +149,38 @@ export async function restoreResources(
   }
   if (wanted.length === 0) return null;
 
-  const original = await RawPdf.parse(originalBytes);
-  if (!original || original.encrypted) return null;
-
-  const copier = new ObjectCopier(original, saved.highestObjectNumber + 1);
+  const parsed = await RawPdf.parse(originalBytes);
+  const original = parsed?.encrypted ? null : parsed;
+  const copier =
+    original && new ObjectCopier(original, saved.highestObjectNumber + 1);
   const pages: RevisionObject[] = [];
   for (const { index, num, missing } of wanted) {
-    const originalNum = original.pageNumberAt(index);
+    const originalNum = original?.pageNumberAt(index) ?? null;
     const source =
       originalNum === null
         ? null
-        : original.pageInherited(originalNum, "Resources");
-    if (!source) continue;
+        : (original?.pageInherited(originalNum, "Resources") ?? null);
+    const fromOriginal = (use: ResourceUse): string | null => {
+      const value = original && source && lookUp(original, source, use);
+      return value && copier ? copier.copyValue(value) : null;
+    };
+    const values = missing.map((use) => ({ use, value: fromOriginal(use) }));
+    const unnamed = values.filter(
+      ({ use, value }) => value === null && use.category === "ExtGState",
+    );
+    if (unnamed.length > 0 && options.graphicsStates) {
+      const states = await options.graphicsStates(index);
+      for (const entry of unnamed) {
+        entry.value = states.get(entry.use.name) ?? null;
+      }
+    }
 
     let resources = saved.pageInherited(num, "Resources") ?? "<< >>";
     let changed = false;
-    for (const use of missing) {
-      const value = lookUp(original, source, use);
+    for (const { use, value } of values) {
       if (value === null) continue;
       const names = saved.resolve(resources, use.category) ?? "<< >>";
-      const added = setDictEntry(names, use.name, copier.copyValue(value));
+      const added = setDictEntry(names, use.name, value);
       const next = added && setDictEntry(resources, use.category, added.trim());
       if (!next) continue;
       resources = next;
@@ -172,5 +192,5 @@ export async function restoreResources(
     if (page) pages.push({ num, body: fromLatin1(page) });
   }
   if (pages.length === 0) return null;
-  return appendRevision(saved, [...copier.objects, ...pages]);
+  return appendRevision(saved, [...(copier?.objects ?? []), ...pages]);
 }

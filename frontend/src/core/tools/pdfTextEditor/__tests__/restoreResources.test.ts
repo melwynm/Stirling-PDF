@@ -152,4 +152,66 @@ describe("artwork in a content stream the edit did not touch", () => {
       }
     },
   );
+
+  /** Adds see-through text at a point, as retyping such text does. */
+  function addText(doc: EditorDocument, alpha: number, y: number): number {
+    const m = doc.module;
+    const page = doc.page(0);
+    const text = m.FPDFPageObj_NewTextObj(doc.docPtr, "Helvetica", 40);
+    const wide = m.pdfium.wasmExports.malloc(8);
+    m.pdfium.stringToUTF16("III", wide, 8);
+    m.FPDFText_SetText(text, wide);
+    m.pdfium.wasmExports.free(wide);
+    m.FPDFPageObj_SetFillColor(text, 255, 0, 0, alpha);
+    m.FPDFPageObj_Transform(text, 1, 0, 0, 1, 10, y);
+    m.FPDFPage_InsertObject(page.pagePtr, text);
+    page.markDirty();
+    page.markNeedsGenerate();
+    page.flushGenerate(m);
+    return text;
+  }
+
+  test("retyped see-through text stays see-through in the saved file", async () => {
+    const opened = new Uint8Array(
+      await readFile(path.join(FIXTURES, "paragraph-sample.pdf")),
+    );
+    const doc = await EditorDocument.open(opened);
+    const m = doc.module;
+    const page = doc.page(0);
+    for (const [alpha, y] of [
+      [128, 20],
+      [60, 80],
+    ]) {
+      const first = addText(doc, alpha, y);
+      m.FPDFPage_RemoveObject(page.pagePtr, first);
+      m.FPDFPageObj_Destroy(first);
+      page.markNeedsGenerate();
+      page.flushGenerate(m);
+      addText(doc, alpha, y);
+    }
+    const objects = m.FPDFPage_CountObjects(page.pagePtr);
+
+    // Twice: reading the names back must leave the open page as it was.
+    for (let save = 0; save < 2; save += 1) {
+      const { blob } = await exportToBlob(doc, "a.pdf");
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      const pdf = (await RawPdf.parse(bytes))!;
+      const num = pdf.pageNumberAt(0)!;
+      const content = new TextDecoder("latin1").decode(
+        (await pdf.pageContent(num))!,
+      );
+      const states = pdf.resolve(
+        pdf.pageInherited(num, "Resources")!,
+        "ExtGState",
+      )!;
+      const used = [...content.matchAll(/\/(\w+) gs/g)].map((hit) => hit[1]);
+      const fills = [...new Set(used)].map((name) =>
+        Number(pdf.resolve(states, name)?.match(/\/ca ([\d.]+)/)?.[1]).toFixed(2),
+      );
+      expect(fills.sort()).toEqual(["0.24", "0.50", "1.00"]);
+      expect(content).not.toContain("-31415");
+      expect(m.FPDFPage_CountObjects(page.pagePtr)).toBe(objects);
+    }
+    doc.dispose();
+  });
 });
