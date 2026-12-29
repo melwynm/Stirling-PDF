@@ -2,8 +2,10 @@ package stirling.software.common.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -75,5 +77,20 @@ class RequestUriUtilsTest {
     })
     void backendAddressesAreNotAppPages(String contextPath, String uri) {
         assertFalse(RequestUriUtils.isAppPage(contextPath, uri));
+    }
+
+    @Test
+    void maskSigningTokenHidesOnlyTheToken() {
+        assertEquals(
+                "/pdf/api/v1/security/e-sign/recipients/{token}/sign",
+                RequestUriUtils.maskSigningToken(
+                        "/pdf/api/v1/security/e-sign/recipients/s3cret-t0ken/sign"));
+        assertEquals(
+                "/sign-request/{token}",
+                RequestUriUtils.maskSigningToken("/sign-request/s3cret-t0ken"));
+        assertEquals(
+                "/api/v1/general/rotate-pdf",
+                RequestUriUtils.maskSigningToken("/api/v1/general/rotate-pdf"));
+        assertNull(RequestUriUtils.maskSigningToken(null));
     }
 }

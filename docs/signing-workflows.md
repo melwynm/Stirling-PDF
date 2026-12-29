@@ -194,6 +194,18 @@ endpoint accepts at most 500 rows and returns an outcome for every row. Successf
 when a different row fails. Text anchors use visible PDF text and normalized coordinates; required missing
 anchors fail the request clearly.
 
+Reminder endpoints act on the caller's own requests only, like every other owner-scoped operation. The
+server's own schedule reminds the recipients of all requests every minute, so automation needs
+`POST /e-sign/reminders/due` only to handle the returned notifications itself.
+
+Signing links use the `publicBaseUrl` of the send or reminder call, then the one stored with the request,
+then the address of the call. Set it when creating a request through an internal address.
+
+Webhooks are delivered outside the request lock, so a slow receiver never keeps a recipient from signing.
+A failed delivery is retried with the same event ID, up to eight times over about four days. Receivers
+should ignore an event ID they have already handled, because a restart during a call sends it again. When a
+receiver does not answer at all, the request's remaining events wait for the next run.
+
 The OpenAPI endpoints are suitable for n8n and other HTTP automation. An importable n8n example is at
 `engine/examples/n8n-esign-bulk-template.json`. First-class MCP tools cover request creation/list/send,
 template creation/list/instantiation/bulk dispatch, and event polling. MCP creation and dispatch tools
@@ -223,7 +235,8 @@ rewrites the document, invalidates cryptographic evidence, and requires explicit
 
 Workflow metadata is versioned. Version 0 records are normalized to version 1, legacy plaintext signing
 tokens are one-way hashed and removed (their links keep working), and missing collections/authentication records are restored. A
-workflow from a newer unsupported model version is rejected to prevent silent data loss. Back up the
+workflow from a newer unsupported model version is rejected to prevent silent data loss. It is left out
+of lists, like any request whose metadata cannot be read, and the server logs a warning. Back up the
 workflow directory before upgrading and verify representative active and archived requests after upgrade.
 
 ## Interoperability

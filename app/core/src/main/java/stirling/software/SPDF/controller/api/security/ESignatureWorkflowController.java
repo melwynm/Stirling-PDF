@@ -172,9 +172,7 @@ public class ESignatureWorkflowController {
             @RequestBody ESignatureBulkTemplateRequest request,
             HttpServletRequest servletRequest)
             throws IOException {
-        if (!StringUtils.hasText(request.getPublicBaseUrl())) {
-            request.setPublicBaseUrl(baseUrl(servletRequest));
-        }
+        request.setCallBaseUrl(baseUrl(servletRequest));
         return ResponseEntity.status(HttpStatus.MULTI_STATUS)
                 .body(
                         templateService.instantiateBulk(
@@ -318,9 +316,7 @@ public class ESignatureWorkflowController {
         if (!StringUtils.hasText(request.getIdempotencyKey())) {
             request.setIdempotencyKey(idempotencyKey);
         }
-        if (!StringUtils.hasText(request.getPublicBaseUrl())) {
-            request.setPublicBaseUrl(baseUrl(servletRequest));
-        }
+        request.setCallBaseUrl(baseUrl(servletRequest));
         return ResponseEntity.ok(
                 workflowService.sendRequest(requestId, request, actor(servletRequest, null, null)));
     }
@@ -338,9 +334,7 @@ public class ESignatureWorkflowController {
         if (request == null) {
             request = new ESignatureReminderRequest();
         }
-        if (!StringUtils.hasText(request.getPublicBaseUrl())) {
-            request.setPublicBaseUrl(baseUrl(servletRequest));
-        }
+        request.setCallBaseUrl(baseUrl(servletRequest));
         return ResponseEntity.ok(
                 workflowService.sendReminders(
                         requestId, request, actor(servletRequest, null, null)));
@@ -349,17 +343,20 @@ public class ESignatureWorkflowController {
     @GetMapping("/e-sign/reminders/due")
     @Operation(
             summary = "List due e-signature reminders",
-            description = "Lists the recipients whose reminder time has passed. Sends nothing.")
-    public ResponseEntity<List<ESignatureDueReminder>> getDueReminders() throws IOException {
-        return ResponseEntity.ok(workflowService.getDueReminders());
+            description =
+                    "Lists the recipients of your requests whose reminder time has passed. Sends nothing.")
+    public ResponseEntity<List<ESignatureDueReminder>> getDueReminders(
+            HttpServletRequest servletRequest) throws IOException {
+        return ResponseEntity.ok(
+                workflowService.getDueReminders(actor(servletRequest, null, null)));
     }
 
     @PostMapping("/e-sign/reminders/due")
     @Operation(
             summary = "Issue all due e-signature reminders",
             description =
-                    "Returns notification payloads and records reminder audit events. Intended for"
-                            + " n8n cron workflows.")
+                    "Reminds the recipients of your requests, returns the notification payloads, and"
+                            + " records reminder audit events. Intended for n8n cron workflows.")
     public ResponseEntity<List<ESignatureNotification>> sendDueReminders(
             @RequestBody(required = false) ESignatureReminderRequest request,
             HttpServletRequest servletRequest)
@@ -368,9 +365,7 @@ public class ESignatureWorkflowController {
             request = new ESignatureReminderRequest();
         }
         request.setOnlyDue(true);
-        if (!StringUtils.hasText(request.getPublicBaseUrl())) {
-            request.setPublicBaseUrl(baseUrl(servletRequest));
-        }
+        request.setCallBaseUrl(baseUrl(servletRequest));
         return ResponseEntity.ok(
                 workflowService.sendDueReminders(request, actor(servletRequest, null, null)));
     }

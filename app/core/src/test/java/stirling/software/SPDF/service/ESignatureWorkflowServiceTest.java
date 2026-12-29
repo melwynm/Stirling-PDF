@@ -11,10 +11,17 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.apache.pdfbox.Loader;
@@ -32,6 +39,7 @@ import stirling.software.SPDF.model.api.esign.ESignatureActionResponse;
 import stirling.software.SPDF.model.api.esign.ESignatureCreateRequest;
 import stirling.software.SPDF.model.api.esign.ESignatureNotification;
 import stirling.software.SPDF.model.api.esign.ESignatureRecipientRequest;
+import stirling.software.SPDF.model.api.esign.ESignatureReminderRequest;
 import stirling.software.SPDF.model.api.esign.ESignatureRequestView;
 import stirling.software.SPDF.model.api.esign.ESignatureSendRequest;
 import stirling.software.SPDF.model.api.esign.ESignatureSignRequest;
@@ -50,6 +58,7 @@ import stirling.software.common.service.SigningNotificationProvider.SigningNotif
 import stirling.software.common.service.SsrfProtectionService;
 
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 class ESignatureWorkflowServiceTest {
 
@@ -367,6 +376,147 @@ class ESignatureWorkflowServiceTest {
         assertEquals(1, processed.getFirst().getAttemptCount());
         assertNotNull(processed.getFirst().getNextAttemptAt());
         assertEquals(503, processed.getFirst().getLastStatusCode());
+    }
+
+    @Test
+    void signingDoesNotWaitForASlowWebhookReceiver() throws Exception {
+        SsrfProtectionService ssrf = mock(SsrfProtectionService.class);
+        when(ssrf.isUrlAllowed("https://hooks.example/signing")).thenReturn(true);
+        CountDownLatch called = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        List<String> eventIds = new CopyOnWriteArrayList<>();
+        service =
+                new ESignatureWorkflowService(
+                        JsonMapper.builder().build(),
+                        tempDir,
+                        new ESignaturePdfService(),
+                        new ESignatureWebhookService(
+                                ssrf,
+                                (uri, eventId, payload) -> {
+                                    eventIds.add(eventId);
+                                    called.countDown();
+                                    release.await(30, TimeUnit.SECONDS);
+                                    return 204;
+                                }));
+        ESignatureCreateRequest request = orderedCreateRequest();
+        request.setCallbackUrl("https://hooks.example/signing");
+        String requestId = service.createRequest(pdfFile(), request, actor).getId();
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            var firstRun = executor.submit(() -> service.processDueWebhooks(1, actor));
+            assertTrue(called.await(10, TimeUnit.SECONDS));
+            try {
+                executor.submit(
+                                () ->
+                                        service.sendRequest(
+                                                requestId, new ESignatureSendRequest(), actor))
+                        .get(10, TimeUnit.SECONDS);
+            } finally {
+                release.countDown();
+            }
+            assertEquals(1, firstRun.get(10, TimeUnit.SECONDS).size());
+        }
+        service.processDueWebhooks(100, actor);
+
+        assertEquals("SENT", service.getRequest(requestId).getStatus().name());
+        assertEquals(eventIds.size(), new HashSet<>(eventIds).size(), "an event was sent twice");
+        assertEquals(service.getAuditTrail(requestId).size(), eventIds.size());
+    }
+
+    @Test
+    void silentWebhookReceiverHoldsUpARunOnlyOncePerRequest() throws Exception {
+        SsrfProtectionService ssrf = mock(SsrfProtectionService.class);
+        when(ssrf.isUrlAllowed("https://hooks.example/signing")).thenReturn(true);
+        AtomicInteger calls = new AtomicInteger();
+        service =
+                new ESignatureWorkflowService(
+                        JsonMapper.builder().build(),
+                        tempDir,
+                        new ESignaturePdfService(),
+                        new ESignatureWebhookService(
+                                ssrf,
+                                (uri, eventId, payload) -> {
+                                    calls.incrementAndGet();
+                                    throw new IOException("timed out");
+                                }));
+        ESignatureCreateRequest request = orderedCreateRequest();
+        request.setCallbackUrl("https://hooks.example/signing");
+        service.createRequest(pdfFile(), request, actor);
+
+        service.processDueWebhooks(100, actor);
+
+        assertEquals(1, calls.get());
+    }
+
+    @Test
+    void dueRemindersStayWithTheOwnerOfTheRequest() throws Exception {
+        ActorContext owner = new ActorContext("Owner", null, null, null, "owner");
+        ActorContext other = new ActorContext("Other", null, null, null, "other");
+        String requestId = service.createRequest(pdfFile(), orderedCreateRequest(), owner).getId();
+        service.sendRequest(requestId, new ESignatureSendRequest(), owner);
+        Path metadata = tempDir.resolve(requestId).resolve("metadata.json");
+        JsonMapper mapper = JsonMapper.builder().build();
+        var stored = (ObjectNode) mapper.readTree(metadata.toFile());
+        stored.get("recipients")
+                .forEach(
+                        recipient ->
+                                ((ObjectNode) recipient).put("sentAt", "2020-01-01T00:00:00Z"));
+        Files.write(metadata, mapper.writeValueAsBytes(stored));
+
+        assertTrue(service.getDueReminders(other).isEmpty());
+        ESignatureReminderRequest reminder = new ESignatureReminderRequest();
+        reminder.setOnlyDue(true);
+        assertTrue(service.sendDueReminders(reminder, other).isEmpty());
+        assertEquals(1, service.getDueReminders(owner).size());
+        assertEquals(1, service.sendDueReminders(reminder, owner).size());
+    }
+
+    @Test
+    void unreadableRequestDoesNotAffectTheOthers() throws Exception {
+        String requestId = service.createRequest(pdfFile(), orderedCreateRequest(), actor).getId();
+        String token =
+                service.sendRequest(requestId, new ESignatureSendRequest(), actor)
+                        .getNotifications()
+                        .getFirst()
+                        .getToken();
+        for (String content : List.of("{\"id\": \"dam", "{\"modelVersion\": 99}")) {
+            Path folder = Files.createDirectories(tempDir.resolve("unreadable"));
+            Files.writeString(folder.resolve("metadata.json"), content);
+
+            assertEquals(1, service.listRequests(null, actor).size());
+            assertNotNull(service.getTokenContext(token));
+        }
+    }
+
+    @Test
+    void linksUseTheAddressGivenAtCreationUnlessTheCallNamesAnother() throws Exception {
+        ESignatureCreateRequest request = orderedCreateRequest();
+        request.setPublicBaseUrl("https://sign.example");
+        String requestId = service.createRequest(pdfFile(), request, actor).getId();
+        ESignatureSendRequest send = new ESignatureSendRequest();
+        send.setCallBaseUrl("http://stirling:8080");
+        assertTrue(
+                signingUrl(service.sendRequest(requestId, send, actor))
+                        .startsWith("https://sign.example/sign-request/"));
+        ESignatureReminderRequest reminder = new ESignatureReminderRequest();
+        reminder.setCallBaseUrl("http://stirling:8080");
+        assertTrue(
+                signingUrl(service.sendReminders(requestId, reminder, actor))
+                        .startsWith("https://sign.example/sign-request/"));
+        send.setPublicBaseUrl("https://other.example");
+        assertTrue(
+                signingUrl(service.sendRequest(requestId, send, actor))
+                        .startsWith("https://other.example/sign-request/"));
+
+        String without = service.createRequest(pdfFile(), orderedCreateRequest(), actor).getId();
+        send.setPublicBaseUrl(null);
+        assertTrue(
+                signingUrl(service.sendRequest(without, send, actor))
+                        .startsWith("http://stirling:8080/sign-request/"));
+    }
+
+    private String signingUrl(ESignatureActionResponse response) {
+        return response.getNotifications().getFirst().getSigningUrl();
     }
 
     @Test
