@@ -176,12 +176,11 @@ export function useTranslatedToolCatalog(): TranslatedToolCatalog {
         component: PdfTextEditor,
         description: t(
           "home.pdfTextEditor.desc",
-          "Review and edit text and images in PDFs with grouped text editing and PDF regeneration"
+          "Edit the text, images and tables in a PDF directly on the page"
         ),
         categoryId: ToolCategoryId.RECOMMENDED_TOOLS,
         subcategoryId: SubcategoryId.GENERAL,
         maxFiles: 1,
-        endpoints: ["text-editor-pdf"],
         synonyms: getSynonyms(t, "pdfTextEditor"),
         supportsAutomate: false,
         automationSettings: null,

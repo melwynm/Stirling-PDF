@@ -39,6 +39,14 @@
         <appender-ref ref="GENERAL"/>
     </root>
 
+    <!-- The text editor asks a font about every character code to learn which ones it has, and
+         PDFBox warns about each code that is missing: thousands of lines per font. -->
+    <logger name="org.apache.pdfbox.pdmodel.font.PDSimpleFont"
+            level="ERROR" additivity="false">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="GENERAL"/>
+    </logger>
+
     <!-- Specific Logger -->
     <logger name="stirling.software.proprietary.security.CustomAuthenticationFailureHandler"
             level="ERROR" additivity="false">

@@ -55,6 +55,8 @@ export const isMacLike = (): boolean => {
   return /mac|iphone|ipad|ipod/.test(platform) || /mac|iphone|ipad|ipod/.test(userAgent);
 };
 
+export const modShortcut = (key: string): string => (isMacLike() ? `⌘${key}` : `Ctrl+${key}`);
+
 export const isModifierCode = (code: string): boolean => MODIFIER_CODES.has(code);
 
 const isFunctionKey = (code: string): boolean => /^F\d{1,2}$/.test(code);
